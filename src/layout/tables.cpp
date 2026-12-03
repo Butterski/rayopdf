@@ -3824,8 +3824,10 @@ void Detector::RuleStacks() {
     std::vector<Edge> partial;       // rules among a table's header lines narrower than it
     std::vector<uint8_t> sections;   // per row of the run: label rows, and lines tried as section labels
     // The stacks' horizontal rule pieces as drawn (before MergeEdges joins them), by height, read
-    // for the first stack; per stack, where each rule's pieces meet (by rule, then x), and the
-    // joints of the rules in use: where every one of them has pieces meeting, ascending.
+    // for the first stack of two rules or more; per stack, where each rule's pieces meet (by rule,
+    // then x), and the joints of the rules in use: where every one of them has pieces meeting,
+    // ascending. A stack of one rule has no joints (jointsOf takes two rules at least), so its
+    // meetings are not looked for.
     std::vector<Edge> pieces, line;
     bool piecesRead = false;
     struct Meeting {
@@ -3838,7 +3840,8 @@ void Detector::RuleStacks() {
         if (!s.drawn) continue;
         const float xa = s.a - 2, xb = s.b + 2;
         joints.clear();
-        if (!piecesRead) {
+        const bool several = s.ys.size() >= 2;
+        if (several && !piecesRead) {
             piecesRead = true;
             if (page_.rulings.size() <= 8 * size_t(kMaxTableEdges)) {
                 pieces.reserve(page_.rulings.size());
@@ -3851,7 +3854,7 @@ void Detector::RuleStacks() {
             }
         }
         meetings.clear();
-        for (uint32_t k = 0; k < s.ys.size() && pieces.size() >= 2; ++k) {
+        for (uint32_t k = 0; several && k < s.ys.size() && pieces.size() >= 2; ++k) {
             // The rule's pieces by x: a piece's end and the next one's start within a point meet.
             line.clear();
             auto it = std::lower_bound(pieces.begin(), pieces.end(), s.ys[k] - kSnap, [](const Edge& p, float y) { return p.pos < y; });

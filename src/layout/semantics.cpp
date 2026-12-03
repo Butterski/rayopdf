@@ -2243,7 +2243,9 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         if (chars > bodyCount || (chars == bodyCount && key < bodyKey)) bodyKey = key, bodyCount = chars;
     };
     const uint64_t* counted = anyProse ? proseChars : sizeChars;
-    for (int key = 0; key < kCountedSizeKeys; ++key) weigh(key, counted[key]);
+    // The counted keys first, in ascending order: a later key wins only with more characters.
+    for (int key = 0; key < kCountedSizeKeys; ++key)
+        if (counted[key] > bodyCount) bodyKey = key, bodyCount = counted[key];
     std::vector<std::pair<int, uint64_t>>& other = anyProse ? proseOther : sizeOther;
     std::sort(other.begin(), other.end(),
               [](const std::pair<int, uint64_t>& a, const std::pair<int, uint64_t>& b) { return a.first < b.first; });

@@ -53,6 +53,12 @@ RAYOPDF_HOT_INLINE Matrix Multiply(const Matrix& m, const Matrix& n) {
     return r;
 }
 
+// Multiply called, not inlined, where a string's matrices change (ShowItems): inlined there, it
+// made the string loop's code longer by more than the call costs (+0.02 % odl).
+RAYOPDF_NOINLINE Matrix MultiplyCall(const Matrix& m, const Matrix& n) {
+    return Multiply(m, n);
+}
+
 bool Finite(const Matrix& m) {
     return std::isfinite(m.a) && std::isfinite(m.b) && std::isfinite(m.c) && std::isfinite(m.d) &&
            std::isfinite(m.e) && std::isfinite(m.f);
@@ -472,7 +478,9 @@ private:
     // clips, images and forms (what a hostile page repeats) are skipped. An operator that looks a
     // resource up (Tf, gs, BDC's properties) costs up to a dictionary's size: kMaxOperatorsPerPage
     // more of them run, then Tf and gs are skipped and BDC opens marked content without properties.
-    RAYOPDF_NOINLINE bool Spend(Op code, const ContentLexer& lexer, const PdfValue& resources) {
+    RAYOPDF_NOINLINE bool Spend(Op code) {
+        const ContentLexer& lexer = *runLexer_;
+        const PdfValue& resources = *runResources_;
         operators_ = kMaxOperatorsPerPage;
         spent_ = true;
         if (code == Op::Do || code == Op::BI || (code >= Op::re && code <= Op::WStar)) return true;
@@ -488,6 +496,10 @@ private:
         }
         return true;
     }
+    // The stream RunStream reads and its resources, for Spend: the operator loop then passes Spend
+    // the operator alone, and keeps fewer values live across its call (-0.02 % odl).
+    const ContentLexer* runLexer_ = nullptr;
+    const PdfValue* runResources_ = nullptr;
     Matrix pageMatrix_;  // default user space to the upright page
 
     std::vector<const Text::Font*> fontIds_;
@@ -625,12 +637,15 @@ void Interpreter::RunStream(std::string_view content, const PdfValue& resources,
     // Where the operator being read starts: the end of the one before (the lexer's Offset() may be
     // past a white-space byte after it), or after EI for an inline image.
     const char* end = content.data() + lexer.Offset();
+    const ContentLexer* const outerLexer = runLexer_;
+    const PdfValue* const outerResources = runResources_;
+    runLexer_ = &lexer, runResources_ = &resources;
     lexer.Run([&](std::string_view op) RAYOPDF_HOT_LAMBDA {
         const char* const start = end;
         end = op.data() + op.size();
         const Op code = OpOf(op);
         // Past the operator budget only text and state operators run (Spend).
-        if (RAYOPDF_UNLIKELY(++operators_ > kMaxOperatorsPerPage) && Spend(code, lexer, resources)) return true;
+        if (RAYOPDF_UNLIKELY(++operators_ > kMaxOperatorsPerPage) && Spend(code)) return true;
         // The path, painting and graphics-state operators, most of a drawing's, here; the others
         // by Execute.
         const double* n;
@@ -738,6 +753,7 @@ void Interpreter::RunStream(std::string_view content, const PdfValue& resources,
         error = true;  // an operator without its operands, with no current point, or failing
         return true;
     });
+    runLexer_ = outerLexer, runResources_ = outerResources;
     // A stream restores the state stack it started with (forms run inside q/Q, §8.10.1).
     while (stack_.size() > stackBase) {
         gs_ = stack_.back();
@@ -1532,7 +1548,7 @@ RAYOPDF_HOT_INLINE bool Interpreter::ShowItems(const PdfValue* items, size_t cou
             tme = textMatrix_.e * p.ctmA + textMatrix_.f * p.ctmC + p.ctmE;
             tmf = textMatrix_.e * p.ctmB + textMatrix_.f * p.ctmD + p.ctmF;
         } else {
-            const Matrix tm = Multiply(textMatrix_, gs_.ctm);
+            const Matrix tm = MultiplyCall(textMatrix_, gs_.ctm);
             tme = tm.e, tmf = tm.f;
             p.Read(gs_, textMatrix_, tm, RunFor(*font, tm));
             p.mcid = mcid_;
