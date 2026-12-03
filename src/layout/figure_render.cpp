@@ -77,8 +77,7 @@ void PageFigures(PageData& page, bool tagged, std::vector<ImageBox>& out) {
             if (x1 - x0 > (d.x1 - d.x0) / 2) continue;
             if (!read) {
                 read = true;
-                LineText(page, l, text);
-                caption = IsCaption(text);
+                caption = IsCaption(LineView(page, l, text));
                 if (caption) break;
             }
             FigureRegion& r = regions[k];
@@ -221,8 +220,7 @@ void PlaceFigureBlocks(std::vector<PageData>& pages, BlockList& list) {
                     if (l.dir != 0) RectFromFrame(l.dir, x0, y0, x1, y1);
                     if (!(x1 > figure.x0 && x0 < figure.x1)) continue;
                     if (nextAt == SIZE_MAX && y1 <= figure.y1) nextAt = k;
-                    LineText(page, l, text, first.skip);
-                    if (!IsCaption(text)) continue;
+                    if (!IsCaption(LineView(page, l, text, first.skip))) continue;
                     if (y1 <= figure.y0 + kCaptionSlack) {
                         if (y1 > below) below = y1, belowAt = k;
                     } else if (y0 >= figure.y1 - kCaptionSlack && y0 < above) {

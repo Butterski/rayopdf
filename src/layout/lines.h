@@ -55,6 +55,9 @@ void SplitRunInHeadings(PageData& page);
 void LineText(const PageData& page, const Line& line, std::string& out, uint32_t skip = 0);
 // LineText appended to `out`.
 void AppendLineText(const PageData& page, const Line& line, std::string& out, uint32_t skip = 0);
+// LineText's bytes: a view into page.text when the line's glyph texts follow each other there with
+// one ' ' at each word break, else built in `scratch`. Valid until page.text or scratch changes.
+std::string_view LineView(const PageData& page, const Line& line, std::string& scratch, uint32_t skip = 0);
 
 // A caption: a label word and its number ("Figure 6.1.1: …", "Table 13.2. …", "Fig. A1",
 // "TABLE IV"), in any letter case.

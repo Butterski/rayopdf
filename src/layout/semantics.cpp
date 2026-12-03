@@ -1286,17 +1286,16 @@ bool ChartText(const std::vector<PageData>& pages, const std::vector<Info>& info
         if (infos[i].size > 0) wide = Fmax(wide, (infos[i].u1 - infos[i].u0) / infos[i].size);
     }
     const Info& first = infos[b.first];
-    LineText(pages[first.page], pages[first.page].lines[first.line], line);
-    if (IsCaption(line)) return false;
-    if (line.size() >= 5 && line[0] == '(' && line[1] >= 'a' && line[1] <= 'z' && line[2] == ')' && line[3] == ' ' &&
-        line[4] != ' ')
+    std::string_view t = LineView(pages[first.page], pages[first.page].lines[first.line], line);
+    if (IsCaption(t)) return false;
+    if (t.size() >= 5 && t[0] == '(' && t[1] >= 'a' && t[1] <= 'z' && t[2] == ')' && t[3] == ' ' && t[4] != ' ')
         return false;
     const bool sentenceEnd = infos[b.first + b.count - 1].endsTerminal && size >= 0.95f * body;
     const bool wideProse = size >= 0.8f * body && wide >= 12.0f;
     if (!sentenceEnd && !wideProse) return true;
     uint32_t words = 0, lower = 0, caseless = 0;
     for (uint32_t i = b.first; i < b.first + b.count; ++i) {
-        if (i != b.first) LineText(pages[infos[i].page], pages[infos[i].page].lines[infos[i].line], line);
+        if (i != b.first) t = LineView(pages[infos[i].page], pages[infos[i].page].lines[infos[i].line], line);
         bool inWord = false, hasLower = false, hasDigit = false;
         uint32_t letters = 0;
         const auto endWord = [&] {
@@ -1308,7 +1307,7 @@ bool ChartText(const std::vector<PageData>& pages, const std::vector<Info>& info
         };
         uint32_t cp = 0;
         size_t length = 0;
-        for (size_t k = 0; Utf8::Decode(line, k, cp, length); k += length) {
+        for (size_t k = 0; Utf8::Decode(t, k, cp, length); k += length) {
             if (cp == ' ') {
                 endWord();
                 continue;
@@ -1642,9 +1641,9 @@ void BlockText(const std::vector<PageData>& pages, const std::vector<BlockLine>&
     out.clear();
     for (uint32_t i = b.first; i < b.first + b.count; ++i) {
         const PageData& page = pages[lines[i].page];
-        LineText(page, page.lines[lines[i].line], line, lines[i].skip);
+        const std::string_view t = LineView(page, page.lines[lines[i].line], line, lines[i].skip);
         if (!out.empty()) out.push_back(' ');
-        out += line;
+        out += t;
     }
 }
 
@@ -1742,10 +1741,10 @@ void MoveAddresses(const std::vector<PageData>& pages, std::vector<Block>& block
         bool found = b.kind == BlockKind::Heading;
         if (!found) {
             const PageData& page = pages[lines[b.first].page];
-            LineText(page, page.lines[lines[b.first].line], line, lines[b.first].skip);
-            const bool shortLine = line.size() < 8;
+            const std::string_view t = LineView(page, page.lines[lines[b.first].line], line, lines[b.first].skip);
+            const bool shortLine = t.size() < 8;
             if (shortLine) BlockText(pages, lines, b, text, line);
-            found = StartsFolded(shortLine ? text : line, "abstract");
+            found = StartsFolded(shortLine ? std::string_view(text) : t, "abstract");
         }
         if (found) {
             abstract = i;
@@ -1825,16 +1824,15 @@ void TitleNotes(const std::vector<PageData>& pages, std::vector<Block>& blocks, 
     std::string line;
     {
         const BlockLine& bl = lines[blocks[0].first];
-        LineText(pages[bl.page], pages[bl.page].lines[bl.line], line, bl.skip);
-        if (NumberingPrefix(line) > 0) return;
+        if (NumberingPrefix(LineView(pages[bl.page], pages[bl.page].lines[bl.line], line, bl.skip)) > 0) return;
     }
     size_t abstract = 0;
     for (size_t i = 1; i < blocks.size() && i <= kTitleBlocks; ++i) {
         const Block& b = blocks[i];
         if (b.count == 0 || lines[b.first].page != page) return;
         const BlockLine& bl = lines[b.first];
-        LineText(pages[bl.page], pages[bl.page].lines[bl.line], line, bl.skip);
-        if (b.kind == BlockKind::Heading || StartsFolded(line, "abstract")) {
+        const std::string_view t = LineView(pages[bl.page], pages[bl.page].lines[bl.line], line, bl.skip);
+        if (b.kind == BlockKind::Heading || StartsFolded(t, "abstract")) {
             abstract = i;
             break;
         }
@@ -2080,8 +2078,8 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                     !(next.flags & kLineAnchor)) {
                     bool formula = false;
                     if (next.u0 - in.u1 >= 2 * in.size && next.chars <= 200) {
-                        LineText(page, page.lines[next.line], scratch);
-                        formula = NoTitle(scratch) && MathSymbol(scratch);
+                        const std::string_view t = LineView(page, page.lines[next.line], scratch);
+                        formula = NoTitle(t) && MathSymbol(t);
                     }
                     if (!formula) {
                         in.label = false;
@@ -2158,8 +2156,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             }
             if (run) continue;
             // "...; and" or "...; or" before it: the last item of an enumeration in a sentence.
-            LineText(page, page.lines[prev.line], scratch);
-            std::string_view t = scratch;
+            std::string_view t = LineView(page, page.lines[prev.line], scratch);
             while (!t.empty() && t.back() == ' ') t.remove_suffix(1);
             const bool joined = (t.size() >= 4 && t.substr(t.size() - 4) == " and") || (t.size() >= 3 && t.substr(t.size() - 3) == " or");
             if (!(joined && t.find(';') != std::string_view::npos)) inSentence.push_back(static_cast<uint32_t>(i));
@@ -2386,8 +2383,8 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                 continue;
             }
             const Info& in = infos[raws[r].first];
-            LineText(pages[in.page], pages[in.page].lines[in.line], scratch);
-            pieceOf[r] = NoTitle(scratch) ? (MathSymbol(scratch) ? 2 : 1) : 0;
+            const std::string_view t = LineView(pages[in.page], pages[in.page].lines[in.line], scratch);
+            pieceOf[r] = NoTitle(t) ? (MathSymbol(t) ? 2 : 1) : 0;
         }
         size_t kept = 0;
         for (size_t r = 0; r < raws.size();) {
@@ -2465,16 +2462,15 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             joined.clear();
             key.clear();
             for (uint32_t i = from; i < from + count; ++i) {
-                if (i == firstLine) {
-                    scratch = firstText;
-                } else {
+                std::string_view t = firstText;
+                if (i != firstLine) {
                     const PageData& page = pages[infos[i].page];
-                    LineText(page, page.lines[infos[i].line], scratch);
-                    if (i == from) firstText = scratch, firstLine = i;
+                    t = LineView(page, page.lines[infos[i].line], scratch);
+                    if (i == from) firstText.assign(t.data(), t.size()), firstLine = i;
                 }
                 if (!joined.empty()) joined.push_back(' ');
-                joined += scratch;
-                WriteMatchKey(scratch, key, key.size());
+                joined += t;
+                WriteMatchKey(t, key, key.size());
                 if (key.size() > keyLimit) return false;
             }
             if (key.size() <= maxTitleKey && titles.find(key) != titles.end()) return true;
@@ -2537,8 +2533,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         if (b.count != 1 || b.note != 0 || in.quoteBars == 0 || in.chars > 10 || (in.flags & kLineAnchor)) continue;
         const Info& next = infos[raws[r + 1].first];
         if (next.page != in.page || next.quoteBars != in.quoteBars || raws[r + 1].note != 0) continue;
-        LineText(pages[in.page], pages[in.page].lines[in.line], line);
-        alertTitle[r] = AlertOf(line);
+        alertTitle[r] = AlertOf(LineView(pages[in.page], pages[in.page].lines[in.line], line));
     }
     // Card titles (a slide's or a brochure's boxes): short blocks of one or two lines set larger or
     // in bold side by side on one baseline, most of them right over a column of text, title their
@@ -2779,10 +2774,10 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             bool fits = true;
             for (uint32_t i = b.first; i < b.first + b.count && fits; ++i) {
                 const PageData& page = pages[infos[i].page];
-                LineText(page, page.lines[infos[i].line], line);
+                const std::string_view t = LineView(page, page.lines[infos[i].line], line);
                 if (!text.empty()) text.push_back(' ');
-                text += line;
-                WriteMatchKey(line, key, key.size());
+                text += t;
+                WriteMatchKey(t, key, key.size());
                 fits = key.size() <= keyLimit;
             }
             for (int strip = !fits || EndsInLeader(text) ? 2 : 0; strip < 2 && k.level == 0; ++strip) {
@@ -2834,9 +2829,9 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         // date and a copyright or licence notice ("CC0, 2022": RightsLine) title nothing either.
         const auto caption = [&]() {
             const PageData& page = pages[first.page];
-            LineText(page, page.lines[first.line], line);
-            if (IsCaption(line)) return true;
-            text = line;
+            const std::string_view head = LineView(page, page.lines[first.line], line);
+            if (IsCaption(head)) return true;
+            text.assign(head.data(), head.size());
             {
                 const Line& l = page.lines[first.line];
                 if (l.count >= 2 && IsSuperscript(page.glyphs[page.lineGlyphs[l.first]], l) &&
@@ -2860,9 +2855,8 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                     raised = sup;
                 }
                 if (i == b.first) continue;
-                LineText(p, l, line);
                 text += ' ';
-                text += line;
+                text += LineView(p, l, line);
             }
             return marks >= 2 || NoTitle(text) || DateLine(text) || RightsLine(text);
         };
@@ -2890,8 +2884,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                 bool heading = std::string_view(scratch).substr(digits) != "continued" && !OcrLabel(scratch);
                 if (heading && r > 0 && infos[raws[r - 1].first].page == first.page) {
                     const Info& above = infos[raws[r - 1].first];
-                    LineText(pages[above.page], pages[above.page].lines[above.line], line);
-                    MatchKey(line, scratch, false);
+                    MatchKey(LineView(pages[above.page], pages[above.page].lines[above.line], line), scratch, false);
                     heading = !OcrLabel(scratch);
                 }
                 if (heading) {
@@ -2926,8 +2919,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         bool contents = false;
         if (boldDocument && b.count == 1 && first.chars <= 17) {
             const PageData& page = pages[first.page];
-            LineText(page, page.lines[first.line], line);
-            MatchKey(line, scratch, false);
+            MatchKey(LineView(page, page.lines[first.line], line), scratch, false);
             contents = scratch == "contents" || scratch == "tableofcontents";
         }
         if (shortBlock && b.bold && (!boldDocument || contents) && b.count <= 2 && chars <= 100 &&
@@ -2958,8 +2950,8 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                 !below.startsLower && below.size < kHeadingSize * body &&
                 !(below.flags & (kLineTable | kLineFormula | kLineAnchor | kLineFurniture | kLineInvisible))) {
                 const PageData& page = pages[first.page];
-                LineText(page, page.lines[first.line], line);
-                if (NumberingPrefix(line) > 0 && !caption()) {
+                const std::string_view t = LineView(page, page.lines[first.line], line);
+                if (NumberingPrefix(t) > 0 && !caption()) {
                     k.kind = BlockKind::Heading;
                     k.boldHeading = true;
                     continue;
@@ -2972,8 +2964,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         // a running head's ("70.5. EXAMINING THE DUMP FUNCTIONS CHAPTER 70. PERLGUTS").
         const auto lowerCase = [&]() {
             const PageData& page = pages[first.page];
-            LineText(page, page.lines[first.line], line);
-            return HasLowerAscii(line);
+            return HasLowerAscii(LineView(page, page.lines[first.line], line));
         };
         if (shortBlock && b.count == 1 && first.sectionDepth >= 2 && (first.flags & kLineAllItalic) && !out.italicBody &&
             size >= body * 0.915f && titleEnd && r + 1 < raws.size() && infos[raws[r + 1].first].page == first.page &&
@@ -2993,8 +2984,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         // "7. ACKNOWLEDGMENTS") heads it in any style and size: no sentence is set so.
         if (shortBlock && b.count == 1 && chars <= 32 && first.dir == 0) {
             const PageData& page = pages[first.page];
-            LineText(page, page.lines[first.line], line);
-            if (StandardSection(line, scratch)) {
+            if (StandardSection(LineView(page, page.lines[first.line], line), scratch)) {
                 k.kind = BlockKind::Heading;
                 k.boldHeading = true;
                 continue;
@@ -3017,8 +3007,8 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                 !below.startsLower && std::fabs((first.u0 + first.u1) - (n.bodyU0 + n.right)) <= 2 * body &&
                 first.u0 >= n.bodyU0 + 0.5f * body && first.u1 <= n.right - 0.5f * body && !amongContents()) {
                 const PageData& page = pages[first.page];
-                LineText(page, page.lines[first.line], line);
-                if (OpensWithSectionNumber(line) && !EndsInLeader(line) && !caption()) {
+                const std::string_view t = LineView(page, page.lines[first.line], line);
+                if (OpensWithSectionNumber(t) && !EndsInLeader(t) && !caption()) {
                     k.kind = BlockKind::Heading;
                     k.boldHeading = true;
                     continue;
@@ -3076,8 +3066,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         bool address = false;
         for (uint32_t i = raws[r].first; i < raws[r].first + raws[r].count && !address; ++i) {
             const PageData& page = pages[infos[i].page];
-            LineText(page, page.lines[infos[i].line], line);
-            address = HoldsAddress(line);
+            address = HoldsAddress(LineView(page, page.lines[infos[i].line], line));
         }
         if (address) k.kind = infos[raws[r].first].listStart() ? BlockKind::ListItem : BlockKind::Paragraph;
     }
@@ -3159,8 +3148,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             headed = kinds[q].kind == BlockKind::Heading;
         if (headed) continue;
         const PageData& page = pages[a.page];
-        LineText(page, page.lines[a.line], line);
-        const uint32_t cp = FirstCodePoint(line);
+        const uint32_t cp = FirstCodePoint(LineView(page, page.lines[a.line], line));
         if (!((cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7))) continue;
         kinds[r].kind = BlockKind::Heading;
     }
@@ -3187,8 +3175,8 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             if (kinds[r].kind != BlockKind::Heading || kinds[r].level > 0) continue;
             if (title != raws.size()) {
                 const Info& in = infos[raws[r].first];
-                LineText(pages[in.page], pages[in.page].lines[in.line], line);
-                if (FrontMatter(line) || SectionDepth(line) > 0) break;
+                const std::string_view t = LineView(pages[in.page], pages[in.page].lines[in.line], line);
+                if (FrontMatter(t) || SectionDepth(t) > 0) break;
             }
             if (title == raws.size()) title = r;
             titleSize = Fmax(titleSize, kinds[r].size);
@@ -3207,8 +3195,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                 abstractAfter = raws[r].take != 0;
                 // Only a line whose text starts with an 'a' is read whole.
                 if (!abstractAfter && (FirstTextByte(pages[in.page], pages[in.page].lines[in.line]) | 0x20) == 'a') {
-                    LineText(pages[in.page], pages[in.page].lines[in.line], line);
-                    abstractAfter = FirstWordIs(line, "abstract");
+                    abstractAfter = FirstWordIs(LineView(pages[in.page], pages[in.page].lines[in.line], line), "abstract");
                 }
             }
             // Every line of block r but its last runs across the block's width [u0, u1].
@@ -3229,20 +3216,19 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                     continue;
                 }
                 // A section starts with its number ("1 Introduction"); a date ends with its year.
-                LineText(pages[first.page], pages[first.page].lines[first.line], line);
-                const bool numbered = !line.empty() && line[0] >= '0' && line[0] <= '9' &&
-                                      !(line.back() >= '0' && line.back() <= '9');
+                const std::string_view t = LineView(pages[first.page], pages[first.page].lines[first.line], line);
+                const bool numbered = !t.empty() && t[0] >= '0' && t[0] <= '9' && !(t.back() >= '0' && t.back() <= '9');
                 // Set like the title or larger, it is a title line of its own: the title's next
                 // block when it follows it on its axis or its left edge, else a title of its own.
                 const bool titleStyle = kinds[r].size > kinds[title].size + 0.25f ||
                                         (kinds[r].size >= kinds[title].size - 0.25f && kinds[r].bold == kinds[title].bold);
                 if (titleStyle && r == titleEnd + 1 && (axis || std::fabs(u0 - t0) <= body) && !numbered &&
-                    !FrontMatter(line)) {
+                    !FrontMatter(t)) {
                     titleEnd = r;
                     continue;
                 }
                 if (kinds[r].level > 0 || (!centred && !abstractAfter) || titleStyle || first.listStart() ||
-                    first.numbering || numbered || FrontMatter(line))
+                    first.numbering || numbered || FrontMatter(t))
                     break;
                 kinds[r].kind = BlockKind::Paragraph;
             }
@@ -3263,10 +3249,10 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             !(n.size >= kTitleSize * body) || !(a.baseline > b.baseline) || a.vb - b.vt > 2 * a.size)
             continue;
         const PageData& page = pages[a.page];
-        LineText(page, page.lines[a.line], line);
+        const std::string_view t = LineView(page, page.lines[a.line], line);
         size_t digits = 0;
-        while (digits < line.size() && line[digits] >= '0' && line[digits] <= '9') ++digits;
-        if (digits < 1 || digits > 2 || digits != line.size()) continue;
+        while (digits < t.size() && t[digits] >= '0' && t[digits] <= '9') ++digits;
+        if (digits < 1 || digits > 2 || digits != t.size()) continue;
         k.kind = BlockKind::Heading;
         k.styleKey = static_cast<int>(std::lround(k.size * 2)) * 2 + (k.bold ? 1 : 0);
     }
@@ -3287,8 +3273,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             a.vb - b.vt > 2.5f * a.size)
             continue;
         const PageData& page = pages[a.page];
-        LineText(page, page.lines[a.line], line);
-        if (!DivisionLabel(line)) continue;
+        if (!DivisionLabel(LineView(page, page.lines[a.line], line))) continue;
         k.kind = BlockKind::Heading;
         k.styleKey = -1;
         k.divisionLabel = true;
@@ -3331,8 +3316,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                                    small >= 1.25f * body && !above.numbering && !n.numbering;
                 join = (join || stack) && !hk.divisionLabel && !sk.divisionLabel;
                 if (join) {
-                    LineText(pages[n.page], pages[n.page].lines[n.line], line);
-                    join = SectionDepth(line) == 0;
+                    join = SectionDepth(LineView(pages[n.page], pages[n.page].lines[n.line], line)) == 0;
                 }
                 if (join) {
                     h.count += s.count;
@@ -3435,14 +3419,13 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             if (b.count == 1 && (!first.endsTerminal || first.chars < 20 ||
                                  std::fabs((left - frameLeft) - (frameRight - u1)) <= 2 * em))
                 continue;
-            LineText(pages[first.page], pages[first.page].lines[first.line], line);
+            const std::string_view t = LineView(pages[first.page], pages[first.page].lines[first.line], line);
             // Nor is an abstract or a keyword list ("Abstract. …", or under an "Abstract" heading)
             // or a formula.
-            if (IsCaption(line) || NoTitle(line) || FrontMatter(line) || MathSymbol(line)) continue;
+            if (IsCaption(t) || NoTitle(t) || FrontMatter(t) || MathSymbol(t)) continue;
             if (r > 0 && kinds[r - 1].kind == BlockKind::Heading) {
                 const Info& h = infos[raws[r - 1].first];
-                LineText(pages[h.page], pages[h.page].lines[h.line], line);
-                if (FrontMatter(line)) continue;
+                if (FrontMatter(LineView(pages[h.page], pages[h.page].lines[h.line], line))) continue;
             }
             indentQuote[r] = static_cast<uint8_t>((left - frameLeft >= 4 * em ? 2 : 1) | (b.count == 1 ? 0x80 : 0));
         }
@@ -3573,8 +3556,8 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                 const Classified& k = kinds[r];
                 if (k.kind != BlockKind::Heading || k.level > 0 || k.runIn || levelOf[r] <= 0) continue;
                 const Info& first = infos[raws[r].first];
-                LineText(pages[first.page], pages[first.page].lines[first.line], line);
-                depth[r] = static_cast<uint8_t>(SectionDepth(line));
+                const std::string_view t = LineView(pages[first.page], pages[first.page].lines[first.line], line);
+                depth[r] = static_cast<uint8_t>(SectionDepth(t));
                 if (depth[r] == 0) continue;
                 auto it = depths.find(anyStyle(k));
                 if (it == depths.end())
@@ -3594,8 +3577,8 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                     if (k.kind != BlockKind::Heading || k.level > 0 || k.runIn || depth[r] != 0 || levelOf[r] <= top)
                         continue;
                     const Info& first = infos[raws[r].first];
-                    LineText(pages[first.page], pages[first.page].lines[first.line], line);
-                    if (FrontMatter(line) && line.size() <= 20) levelOf[r] = top;
+                    const std::string_view t = LineView(pages[first.page], pages[first.page].lines[first.line], line);
+                    if (FrontMatter(t) && t.size() <= 20) levelOf[r] = top;
                 }
         }
         int deepest = 0, last = 0;
@@ -3637,8 +3620,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         if (first < matched && matched < raws.size() && !kinds[first].runIn && ownStyle &&
             infos[raws[first].first].page == infos[raws[0].first].page && kinds[first].size >= matchedSize - 0.25f) {
             const Info& in = infos[raws[first].first];
-            LineText(pages[in.page], pages[in.page].lines[in.line], line);
-            if (!FrontMatter(line)) {
+            if (!FrontMatter(LineView(pages[in.page], pages[in.page].lines[in.line], line))) {
                 documentTitle = true;
                 size_t end = first + 1;
                 while (end < matched && kinds[end].kind == BlockKind::Heading && levelOf[end] > 0 &&
@@ -3825,8 +3807,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                         const unsigned char c0 = FirstTextByte(pages[bl.page], l) | 0x20;
                         floating[f] = 0;
                         if (c0 == 'f' || c0 == 't' || c0 == 'c' || c0 == 'e' || c0 == 'g' || c0 == 'd') {
-                            LineText(pages[bl.page], l, capText);
-                            floating[f] = IsFloatCaption(capText) ? 1 : 0;
+                            floating[f] = IsFloatCaption(LineView(pages[bl.page], l, capText)) ? 1 : 0;
                         }
                     }
                     return floating[f] == 1;

@@ -1018,14 +1018,19 @@ void LineText(const PageData& page, const Line& line, std::string& out, uint32_t
     AppendLineText(page, line, out, skip);
 }
 
-void AppendLineText(const PageData& page, const Line& line, std::string& out, uint32_t skip) {
+namespace {
+
+// AppendLineText's runs from glyph k on; the word break before glyph k is written only when
+// `breakFirst`.
+RAYOPDF_HOT_INLINE void AppendRuns(const PageData& page, const Line& line, std::string& out, uint32_t k, bool breakFirst) {
     // Glyphs whose texts follow each other in the page text, with no word break between them
     // (most of a word), are appended as one piece: the same bytes as glyph by glyph.
     const size_t textSize = page.text.size();
-    uint32_t k = skip;
+    bool space = breakFirst;
     while (k < line.count) {
         const Glyph& g = page.glyphs[page.lineGlyphs[line.first + k]];
-        if (k > skip && (g.flags & kGlyphSpaceBefore)) out.push_back(' ');
+        if (space && (g.flags & kGlyphSpaceBefore)) out.push_back(' ');
+        space = true;
         const std::string_view first = page.GlyphText(g);
         size_t end = size_t(g.text) + first.size();
         for (++k; k < line.count; ++k) {
@@ -1035,6 +1040,37 @@ void AppendLineText(const PageData& page, const Line& line, std::string& out, ui
         }
         out.append(first.data(), end - g.text);
     }
+}
+
+} // namespace
+
+void AppendLineText(const PageData& page, const Line& line, std::string& out, uint32_t skip) {
+    AppendRuns(page, line, out, skip, false);
+}
+
+std::string_view LineView(const PageData& page, const Line& line, std::string& scratch, uint32_t skip) {
+    if (skip >= line.count) return std::string_view();
+    const uint32_t* const ids = page.lineGlyphs.data() + line.first;
+    const Glyph* const glyphs = page.glyphs.data();
+    const char* const text = page.text.data();
+    const size_t textSize = page.text.size();
+    const Glyph& g = glyphs[ids[skip]];
+    const size_t start = g.text;
+    size_t end = start + page.GlyphText(g).size();
+    for (uint32_t k = skip + 1; k < line.count; ++k) {
+        const Glyph& n = glyphs[ids[k]];
+        const size_t gap = (n.flags & kGlyphSpaceBefore) ? 1 : 0;
+        // text[end] is in bounds: end <= textSize, and std::string keeps a '\0' at textSize.
+        if (n.text != end + gap || (gap != 0 && text[end] != ' ') || size_t(n.text) + n.textLength > textSize) {
+            // The bytes so far, then the rest built as AppendLineText builds it.
+            scratch.clear();
+            scratch.append(text + start, end - start);
+            AppendRuns(page, line, scratch, k, true);
+            return scratch;
+        }
+        end = size_t(n.text) + n.textLength;
+    }
+    return std::string_view(text + start, end - start);
 }
 
 // A caption: a label word and its number ("Figure 6.1.1: …", "Table 13.2. …", "Fig. A1",

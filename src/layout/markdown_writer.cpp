@@ -3554,8 +3554,7 @@ BlockRole RoleOf(const std::vector<PageData>& pages, const BlockList& list, cons
         if (md.substr(0, 2) == "$$") return BlockRole::Formula;
     }
     if (list.tagged || first.count == 0) return BlockRole::None;
-    LineText(page, first, text, ref.skip);
-    return IsFloatCaption(text) ? BlockRole::Caption : BlockRole::None;
+    return IsFloatCaption(LineView(page, first, text, ref.skip)) ? BlockRole::Caption : BlockRole::None;
 }
 
 const char* RoleName(BlockRole role) {

@@ -19,7 +19,7 @@ namespace RayoPdf::Layout {
 namespace {
 // The length of a space character at text[i] (a space, a tab, a no-break space, U+2000..U+200A,
 // U+202F or U+3000), else 0.
-size_t SpaceAt(const std::string& text, size_t i) {
+size_t SpaceAt(std::string_view text, size_t i) {
     const unsigned char c = static_cast<unsigned char>(text[i]);
     if (c == ' ' || c == '\t') return 1;
     if (c == 0xC2 && i + 1 < text.size() && static_cast<unsigned char>(text[i + 1]) == 0xA0) return 2;
@@ -46,7 +46,7 @@ constexpr KeyClasses kKeyClasses;
 // The repetition key of a header or footer line (§5.2): ASCII lowercased, digit runs and lowercase
 // roman-numeral words as '#', white space collapsed. Written in place: a key is never longer than
 // its text.
-void RunningKey(const std::string& text, std::string& key) {
+void RunningKey(std::string_view text, std::string& key) {
     const auto roman = [](char c) {
         return c == 'i' || c == 'v' || c == 'x' || c == 'l' || c == 'c' || c == 'I' || c == 'V' || c == 'X' ||
                c == 'L' || c == 'C';
@@ -149,7 +149,7 @@ bool IsPageNumberKey(const std::string& key) {
 // A folio at either end of a running head or foot: "38 Chapter title", "Journal title 39". A
 // leading number must have two digits or be roman, since "3 Methods" is a numbered heading. A
 // literal '#' in the text ("# a comment") is no number.
-bool HasFolio(const std::string& key, const std::string& text) {
+bool HasFolio(const std::string& key, std::string_view text) {
     if (key.size() < 3 || text.empty()) return false;
     if (key.compare(key.size() - 2, 2, " #") == 0) return text.back() != '#';
     if (key.compare(0, 2, "# ") != 0) return false;
@@ -175,7 +175,7 @@ struct MetadataSecond {
 };
 constexpr MetadataSecond kMetadataSecond;
 
-bool IsMetadata(const std::string& text) {
+bool IsMetadata(std::string_view text) {
     const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
     // Whether `word`, whose first character text[i] matches, is at i.
     const auto at = [&](size_t i, std::string_view word) {
@@ -210,9 +210,9 @@ bool IsMetadata(const std::string& text) {
 // "A1" as "Al"), or a drawing sheet's "Patent Application Publication ... Sheet 4 of 6 ..." and
 // "U.S. Patent ... Sheet 6 of 24 ...". The bare number under a front page's barcode
 // ("US 20200081341A1") has no separator: no head.
-bool IsPatentHead(const std::string& text) {
+bool IsPatentHead(std::string_view text) {
     if (text.compare(0, 30, "Patent Application Publication") == 0 || text.compare(0, 11, "U.S. Patent") == 0)
-        return text.find(" Sheet ") != std::string::npos;
+        return text.find(" Sheet ") != std::string_view::npos;
     if (text.size() < 12 || text[0] < 'A' || text[0] > 'Z' || text[1] < 'A' || text[1] > 'Z' || text[2] != ' ') return false;
     const auto digit = [&](size_t i) { return i < text.size() && text[i] >= '0' && text[i] <= '9'; };
     size_t i = 3, digits = 0, separators = 0;
@@ -1172,8 +1172,7 @@ int RemoveEdgeRows(PageData& page, float body, std::string& text, std::string& k
         for (uint32_t i : lines) {
             Line& l = page.lines[i];
             if (l.size > kWideGapMaxSize * body || l.chars > kEdgeMaxChars) continue;
-            LineText(page, l, text);
-            if (IsCaption(text)) continue;
+            if (IsCaption(LineView(page, l, text))) continue;
             l.flags |= kLineRemoved;
             removed++;
         }
@@ -1323,7 +1322,12 @@ int RemoveEdgeRows(PageData& page, float body, std::string& text, std::string& k
             const bool lowestFoot = side == 1 && row == 0 && !numberBand && spread && largest <= kWideGapMaxSize * body &&
                                     !bold && !anyMono && !superscript && chars <= kRunningTitleChars;
             // The row's text, left to right.
+            std::string_view rowText;  // readRow's: a view of the line, or the lines joined in `text`
             const auto readRow = [&] {
+                if (count == 1) {
+                    rowText = LineView(page, page.lines[lines[side == 0 ? first : last - 1]], text);
+                    return;
+                }
                 rowLines.assign(lines.begin() + static_cast<std::ptrdiff_t>(side == 0 ? first : last - count),
                            lines.begin() + static_cast<std::ptrdiff_t>(side == 0 ? first + count : last));
                 std::sort(rowLines.begin(), rowLines.end(), [&](uint32_t a, uint32_t b) {
@@ -1334,38 +1338,39 @@ int RemoveEdgeRows(PageData& page, float body, std::string& text, std::string& k
                     if (!text.empty()) text.push_back(' ');
                     AppendLineText(page, page.lines[li], text);
                 }
+                rowText = text;
             };
             if (numberBand || lowest) {
                 readRow();
-                RunningKey(text, key);
+                RunningKey(rowText, key);
                 number = numberBand && count == 1 && IsPageNumberKey(key);
                 deepNumber = !numberBand && key == "#";
                 // A folio may sit as deep as a lone page number when it is a piece of its own
                 // beside the title ("164   Adam A. Zych" on a page with wide margins); a line of
                 // a listing never is one.
-                folio = (band || (count >= 2 && !mono)) && !bold && HasFolio(key, text);
-                metadata = band && IsMetadata(text);
+                folio = (band || (count >= 2 && !mono)) && !bold && HasFolio(key, rowText);
+                metadata = band && IsMetadata(rowText);
                 // A row opening with a reference mark ("[29] ...") is an entry of a list run on
                 // from the page before, a URL in it or not.
                 entry = key.compare(0, 3, "[#]") == 0;
                 // A foot row that starts with a number or a reference mark is a footnote.
                 note = band && side == 1 && (key.compare(0, 2, "# ") == 0 || key.compare(0, 3, "#. ") == 0 ||
-                                     key.compare(0, 3, "#) ") == 0 || text.compare(0, 1, "*") == 0 ||
-                                     text.compare(0, 3, "\xE2\x80\xA0") == 0 || text.compare(0, 3, "\xE2\x80\xA1") == 0 ||
-                                     text.compare(0, 2, "\xC2\xA7") == 0);
+                                     key.compare(0, 3, "#) ") == 0 || rowText.compare(0, 1, "*") == 0 ||
+                                     rowText.compare(0, 3, "\xE2\x80\xA0") == 0 || rowText.compare(0, 3, "\xE2\x80\xA1") == 0 ||
+                                     rowText.compare(0, 2, "\xC2\xA7") == 0);
                 // A row that reads as a caption ("Figure 8-7. ...", two figures' captions side by
                 // side) belongs to a figure or a table at the edge of the page, not to its furniture.
-                caption = IsCaption(text);
+                caption = IsCaption(rowText);
                 // A patent's head is furniture whatever its gap or size: set close over the
                 // columns of a description page, or over a drawing sheet whose few labels set the
                 // body size.
-                patent = band && side == 0 && chars <= kEdgeMaxChars && IsPatentHead(text);
+                patent = band && side == 0 && chars <= kEdgeMaxChars && IsPatentHead(rowText);
             } else if (lowestFoot) {
                 readRow();
-                caption = IsCaption(text);
+                caption = IsCaption(rowText);
                 if (largest > 0.9f * body) {
-                    RunningKey(text, key);
-                    lowFolio = HasFolio(key, text);
+                    RunningKey(rowText, key);
+                    lowFolio = HasFolio(key, rowText);
                 }
             }
             // A body-size row above a heading is the document's first paragraph, set high on a page
@@ -1464,9 +1469,9 @@ int RemoveEdgeRows(PageData& page, float body, std::string& text, std::string& k
                 out.rank = static_cast<uint32_t>(row);
                 out.bold = bold;
                 out.textAt = static_cast<uint32_t>(edges.texts.size());
-                out.textLength = static_cast<uint32_t>(text.size());
+                out.textLength = static_cast<uint32_t>(rowText.size());
                 out.keyLength = static_cast<uint32_t>(key.size());
-                edges.texts += text;
+                edges.texts += rowText;
                 edges.texts += key;
             }
             // On a sparse page a page number holds one or two numbers ("12", "Page 3 of 9"): a row
@@ -1733,8 +1738,8 @@ int RemoveCountedPageNumbers(std::vector<PageData>& pages) {
             const float cy = (line.vb + line.vt) / 2;
             const bool top = cy > h * (1 - kRunningBand), bottom = cy < h * kRunningBand;
             if (!top && !bottom) continue;
-            LineText(page, line, text);
-            lines.push_back(BandLine{li, static_cast<uint8_t>(top ? 0 : 1), 0, cy, line.u0, line.u1, LonePageNumber(text)});
+            lines.push_back(BandLine{li, static_cast<uint8_t>(top ? 0 : 1), 0, cy, line.u0, line.u1,
+                                     LonePageNumber(LineView(page, line, text))});
         }
         // Rows from the edge in, per band: the top band's highest line first, a row's lines left
         // to right.
@@ -1809,8 +1814,7 @@ int RemoveRunningLines(std::vector<PageData>& pages, const FeatureSink* sink) {
             const bool top = center > h * (1 - kRunningBand);
             const bool bottom = center < h * kRunningBand;
             if (!top && !bottom) continue;
-            LineText(page, line, text);
-            RunningKey(text, key);
+            RunningKey(LineView(page, line, text), key);
             if (key.empty()) continue;
             const bool outermost = top ? highest - center <= 1.5f * line.size : center - lowest <= 1.5f * line.size;
             Candidate c{static_cast<uint32_t>(p), li, counts.Add(top ? 'T' : 'B', key), outermost && IsPageNumberKey(key),
@@ -1886,8 +1890,7 @@ int RemoveRunningLines(std::vector<PageData>& pages, const FeatureSink* sink) {
 }
 
 BlockRole FurnitureKind(const PageData& page, const Line& line, std::string& text, std::string& key) {
-    LineText(page, line, text);
-    RunningKey(text, key);
+    RunningKey(LineView(page, line, text), key);
     if (!key.empty() && IsPageNumberKey(key)) return BlockRole::PageNumber;
     return line.dir != 0 || line.vb + line.vt >= page.height ? BlockRole::PageHeader : BlockRole::PageFooter;
 }
@@ -2058,12 +2061,12 @@ void DeferNotes(PageData& page) {
                          (end == order.size() || page.lines[order[end]].vt > last.vt) && start.vt < page.height / 2;
         bool numbered = false;
         for (size_t j = k; j < end && qualifies; ++j) {
-            LineText(page, page.lines[order[j]], text);
-            if (IsCaption(text)) qualifies = false;
+            const std::string_view t = LineView(page, page.lines[order[j]], text);
+            if (IsCaption(t)) qualifies = false;
             size_t digits = 0;
-            while (digits < text.size() && digits < 4 && text[digits] >= '0' && text[digits] <= '9') ++digits;
-            if ((digits >= 1 && digits <= 3 && digits < text.size() && text[digits] == ' ') || text.rfind("*", 0) == 0 ||
-                text.rfind("\xE2\x80\xA0", 0) == 0 || text.rfind("\xE2\x80\xA1", 0) == 0)
+            while (digits < t.size() && digits < 4 && t[digits] >= '0' && t[digits] <= '9') ++digits;
+            if ((digits >= 1 && digits <= 3 && digits < t.size() && t[digits] == ' ') || t.rfind("*", 0) == 0 ||
+                t.rfind("\xE2\x80\xA0", 0) == 0 || t.rfind("\xE2\x80\xA1", 0) == 0)
                 numbered = true;
         }
         if (qualifies && numbered) {

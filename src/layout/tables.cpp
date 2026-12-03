@@ -5342,16 +5342,16 @@ std::string_view TrimLeaders(std::string_view t) {
 void CellPlain(const PageData& page, const TableCell& c, std::string& out, std::string& scratch) {
     out.clear();
     for (uint32_t l = c.first; l < c.first + c.count; ++l) {
-        LineText(page, page.lines[l], scratch);
+        const std::string_view line = LineView(page, page.lines[l], scratch);
         if (l > c.first) {
-            const unsigned char n0 = scratch.empty() ? 0 : static_cast<unsigned char>(scratch[0]);
+            const unsigned char n0 = line.empty() ? 0 : static_cast<unsigned char>(line[0]);
             if (out.size() >= 2 && out.back() == '-' && n0 >= 'a' && n0 <= 'z' &&
                 static_cast<unsigned char>(out[out.size() - 2]) >= 'a')
                 out.pop_back();
             else
                 out.push_back(' ');
         }
-        out += scratch;
+        out += line;
     }
     out.resize(TrimLeaders(out).size());
 }

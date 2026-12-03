@@ -410,10 +410,8 @@ RAYOPDF_HOT_INLINE bool HasFigureCaption(const PageData& page) {
         if (k < 3) continue;
         const std::string_view first(head, 3);
         if (first == "fig") return true;
-        if (first == "cha" || first == "exh" || first == "gra" || first == "dia") {
-            LineText(page, l, text);
-            if (IsCaption(text)) return true;
-        }
+        if ((first == "cha" || first == "exh" || first == "gra" || first == "dia") && IsCaption(LineView(page, l, text)))
+            return true;
     }
     return false;
 }

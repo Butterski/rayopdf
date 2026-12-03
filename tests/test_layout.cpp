@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Core tests of src/layout: the layout and semantic stages on pages built glyph by glyph, then the
 // whole conversion on PDFs built in memory (tests/pdf_builder.h), and the output options (front
-// matter, page markers, JSON). Exit codes 400-499, 700-749, 1900-1949, 2400-2449, 2585-2599 and
-// 3000-3049.
+// matter, page markers, JSON). Exit codes 400-499, 700-749, 1900-1949, 2400-2449, 2450-2469,
+// 2585-2599 and 3000-3049.
 #include "check.h"
 #include "pdf_builder.h"
 #include "test_files.h"
@@ -2217,6 +2217,142 @@ std::string FirstLineText(PageData& page, bool mathScripts = false) {
     return text;
 }
 
+// LineView gives LineText's bytes for every line of `page` (BuildLines run, or lines built by
+// hand) from every glyph on, past the line's end too.
+bool ViewsMatch(const PageData& page) {
+    std::string expected, scratch;
+    for (const Line& line : page.lines)
+        for (uint32_t skip = 0; skip <= line.count + 1; ++skip) {
+            LineText(page, line, expected, skip);
+            if (LineView(page, line, scratch, skip) != expected) return false;
+        }
+    return !page.lines.empty();
+}
+
+// Whether `view` lies in the page's text (read in place, not built).
+bool InPageText(const PageData& page, std::string_view view) {
+    return view.data() >= page.text.data() && view.data() + view.size() <= page.text.data() + page.text.size();
+}
+
+// A line's text read in place where its glyph texts follow each other with one ' ' at each word
+// break, and built where they do not; the bytes are LineText's either way.
+void TestLineViews() {
+    std::string scratch, text;
+    {
+        // Space glyphs between the words: one ' ' at each break in the page text.
+        PageData page = NewPage(1);
+        AddText(page, "Hello world again", 72, 700, 10);
+        BuildLines(page);
+        const std::string_view view = page.lines.empty() ? std::string_view() : LineView(page, page.lines[0], scratch);
+        RAYOPDF_CHECK(ViewsMatch(page) && view == "Hello world again" && InPageText(page, view), 2450);
+    }
+    {
+        // A geometric word break, no space glyph: the ' ' is not in the page text.
+        PageData page = NewPage(1);
+        AddText(page, "Hello", 72, 700, 10);
+        AddText(page, "world", 102, 700, 10);
+        BuildLines(page);
+        const std::string_view view = page.lines.empty() ? std::string_view() : LineView(page, page.lines[0], scratch);
+        RAYOPDF_CHECK(ViewsMatch(page) && view == "Hello world" && !InPageText(page, view), 2451);
+    }
+    {
+        // A no-break space glyph between the words: the break is one ' ', not the NBSP's bytes.
+        PageData page = NewPage(1);
+        AddText(page, "one", 72, 700, 10);
+        AddGlyph(page, "\xC2\xA0", 87, 5, 700, 10);
+        page.glyphs.back().flags |= kGlyphSpace;
+        AddText(page, "two", 92, 700, 10);
+        BuildLines(page);
+        if (!page.lines.empty()) LineText(page, page.lines[0], text);
+        RAYOPDF_CHECK(ViewsMatch(page) && text == "one two", 2452);
+    }
+    {
+        // Two space glyphs between the words.
+        PageData page = NewPage(1);
+        AddText(page, "one  two", 72, 700, 10);
+        BuildLines(page);
+        RAYOPDF_CHECK(ViewsMatch(page), 2453);
+    }
+    {
+        // An overprinted duplicate dropped at a word's end: its text lies between the words.
+        PageData page = NewPage(1);
+        AddText(page, "ab", 72, 700, 10);
+        AddGlyph(page, "b", 77, 5, 700, 10);
+        AddText(page, " cd", 82, 700, 10);
+        BuildLines(page);
+        RAYOPDF_CHECK(ViewsMatch(page) && ((page.glyphs[1].flags | page.glyphs[2].flags) & kGlyphDropped), 2454);
+    }
+    {
+        // A combining mark after a space glyph.
+        PageData page = NewPage(1);
+        const float x = AddText(page, "a ", 72, 700, 10);
+        AddGlyph(page, "\xCC\x81", x, 0, 700, 10);  // U+0301
+        AddText(page, "b c", x, 700, 10);
+        BuildLines(page);
+        RAYOPDF_CHECK(ViewsMatch(page), 2455);
+    }
+    {
+        // Right-to-left lines turned to logical order, brackets mirrored, beside an English line.
+        PageData page = NewPage(1);
+        const float right = AddText(page, "This English line sets the width of the text on the page.", 72, 720, 10);
+        AddText(page, "\xD7\x9D\xD7\x9C\xD7\x95\xD7\xA2 \xD7\x9D\xD7\x95\xD7\x9C\xD7\xA9", 72, 700, 10);
+        AddText(page, "(\xD7\x9D\xD7\x95\xD7\x9C\xD7\xA9)", right - 6 * 5, 650, 10);
+        BuildLines(page);
+        RAYOPDF_CHECK(ViewsMatch(page) && page.lines.size() == 3, 2456);
+    }
+    {
+        // From a glyph past the first: the rest of the line in place; past the end, nothing.
+        PageData page = NewPage(1);
+        AddText(page, "Hello world again", 72, 700, 10);
+        BuildLines(page);
+        const Line line = page.lines.empty() ? Line() : page.lines[0];
+        const std::string_view rest = LineView(page, line, scratch, 5);
+        RAYOPDF_CHECK(rest == "world again" && InPageText(page, rest) && LineView(page, line, scratch, line.count).empty() &&
+                          LineView(page, line, scratch, line.count + 3).empty(),
+                      2457);
+    }
+    // Lines built by hand over "ab cd![](p1-1.png)": glyphs a b c d (c after a word break), an image
+    // glyph (its Markdown link), and a glyph at the text's end that runs past it.
+    PageData page = NewPage(1);
+    page.text = "ab cd![](p1-1.png)";
+    const uint32_t offsets[] = {0, 1, 3, 4, 5, 18};
+    const uint16_t lengths[] = {1, 1, 1, 1, 13, 4};
+    const uint16_t flags[] = {0, 0, kGlyphSpaceBefore, 0, kGlyphImage | kGlyphSpaceBefore, 0};
+    for (uint32_t i = 0; i < 6; ++i) {
+        Glyph g;
+        g.text = offsets[i];
+        g.textLength = lengths[i];
+        g.flags = flags[i];
+        page.glyphs.push_back(g);
+    }
+    const auto addLine = [&](std::initializer_list<uint32_t> glyphs) {
+        Line line;
+        line.first = static_cast<uint32_t>(page.lineGlyphs.size());
+        line.count = static_cast<uint32_t>(glyphs.size());
+        page.lineGlyphs.insert(page.lineGlyphs.end(), glyphs);
+        page.lines.push_back(line);
+    };
+    {
+        // A line whose text ends the page text (in place up to its last byte), and one whose last
+        // glyph runs past the text's end (a run of its own, cut at the end).
+        addLine({0, 1, 2, 3});
+        addLine({4});
+        addLine({2, 3, 5});
+        const std::string_view last = LineView(page, page.lines[1], scratch);
+        RAYOPDF_CHECK(ViewsMatch(page) && LineView(page, page.lines[0], scratch) == "ab cd" && last == "![](p1-1.png)" &&
+                          last.data() + last.size() == page.text.data() + page.text.size(),
+                      2458);
+    }
+    {
+        // An image glyph inside a line (no ' ' before its link in the page text), and at its end.
+        page.lines.clear(), page.lineGlyphs.clear();
+        addLine({0, 1, 4, 2, 3});
+        addLine({0, 1, 2, 3, 4});
+        const std::string_view inside = LineView(page, page.lines[0], scratch);
+        RAYOPDF_CHECK(ViewsMatch(page) && inside == "ab ![](p1-1.png) cd" && !InPageText(page, inside), 2459);
+    }
+}
+
 // A spacing accent drawn over (or under) a letter of its font becomes one character with it.
 void TestSpacingAccents() {
     {
@@ -2437,6 +2573,7 @@ int main() {
     TestListMarkerText();
     TestInlineStyles();
     TestGlyphTextRuns();
+    TestLineViews();
     TestAlertAndListings();
     TestLinksMathAndNumbering();
     TestQuotesTasksAndFormulas();
