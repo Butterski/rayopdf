@@ -212,6 +212,11 @@ bool StartsWith(std::string_view text, std::string_view prefix) {
     return text.substr(0, prefix.size()) == prefix;
 }
 
+// An option where an operand belongs ("-" alone is standard input or output).
+bool IsOption(std::string_view arg) {
+    return arg.size() > 1 && arg[0] == '-';
+}
+
 // The directory part of an absolute path ("/a/b" for "/a/b/c.md", "C:/" for "C:/c.md").
 std::string Parent(const std::string& absolute) {
     const size_t root = absolute.size() >= 3 && absolute[1] == ':' && absolute[2] == '/' ? 3 : 1;
@@ -787,6 +792,12 @@ void ServeRequest(const Serve::Request& request, const DocumentOptions& session,
     const bool hasOutput = request.hasOutput && request.output != "-";
     record.input = request.input;
     record.output = hasOutput ? request.output : std::string("-");
+    if (hasOutput && IsPdfName(request.output)) {
+        record.status = "error";
+        record.code = kExitUsage;
+        record.error = "output names a PDF, which the answer would replace: " + request.output;
+        return;
+    }
     DocumentOptions document = session;
     for (const std::string& arg : request.args) {
         std::string error;
@@ -992,12 +1003,19 @@ int main(int argc, char** argv) {
             mode = Mode::Convert;
             input = args[++i];
             output = args[++i];
+            const char* operands = "--convert needs IN.pdf and OUT.md before the options: ";
+            if (IsOption(input)) return Usage(operands, input);
+            if (IsOption(output)) return Usage(operands, output);
+            if (IsPdfName(output)) return Usage("OUT.md names a PDF, which the output would replace: ", output);
         } else if (arg == "--batch") {
             if (mode != Mode::None) return Usage(kModes);
             if (i + 2 >= args.size()) return Usage("--batch needs IN-FOLDER and OUT-FOLDER");
             mode = Mode::Batch;
             input = args[++i];
             output = args[++i];
+            const char* operands = "--batch needs IN-FOLDER and OUT-FOLDER before the options: ";
+            if (IsOption(input)) return Usage(operands, input);
+            if (IsOption(output)) return Usage(operands, output);
         } else if (arg == "--serve") {
             if (mode != Mode::None) return Usage(kModes);
             mode = Mode::Serve;
@@ -1008,6 +1026,7 @@ int main(int argc, char** argv) {
             if (i + 1 >= args.size()) return Usage("--inspect needs IN.pdf");
             mode = Mode::Inspect;
             input = args[++i];
+            if (IsOption(input)) return Usage("--inspect needs IN.pdf before the options: ", input);
         } else if (arg == "--features") {
             if (mode != Mode::None) return Usage(kModes);
             if (i + 3 >= args.size()) return Usage("--features needs edge-rows, IN.pdf and OUT.jsonl");

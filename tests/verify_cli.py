@@ -285,6 +285,12 @@ def check_serve(c: Checker, work: Path, hello: str, locked: str, picture: str) -
     c.check("serve with an image directory", c.run("--serve", "--json", "--images=dir").returncode == 2)
     r = c.run("--serve", "--json", stdin=b"")
     c.check("serve of an empty input", r.returncode == 0 and len(records(r.stdout)) == 1)
+    r = c.run("--serve", "--json", stdin=(json.dumps({"id": 1, "input": hello, "output": str(out / "x.pdf")}) +
+                                          "\n").encode())
+    answers = records(r.stdout)[1:]
+    c.check("serve refuses an output naming a PDF", r.returncode == 0 and len(answers) == 1 and
+            answers[0].get("code") == 2 and "names a PDF" in answers[0].get("error", "") and
+            not (out / "x.pdf").exists(), repr(r.stdout[:300]))
     # "output":"-" is no output: the Markdown comes in the answer, never raw into the protocol.
     stdin = "".join(json.dumps({"id": n, "input": hello, "output": "-"}) + "\n" for n in range(8)).encode()
     for workers in (1, 4):
@@ -628,6 +634,16 @@ def main() -> int:
         c.check("convert without output", c.run("--convert", hello).returncode == 2)
         c.check("bad page range", c.run("--convert", hello, out, "--pages=3-1").returncode == 2)
         c.check("two modes", c.run("--convert", hello, out, "--inspect", hello).returncode == 2)
+        before = Path(hello).read_bytes()
+        r = c.run("--convert", hello, hello)
+        c.check("output naming a PDF", r.returncode == 2 and Path(hello).read_bytes() == before,
+                f"{r.returncode} {r.stderr!r}")
+        r = c.run("--convert", hello, "--format=json", cwd=work)
+        c.check("option as the output", r.returncode == 2 and not (work / "--format=json").exists(),
+                f"{r.returncode} {r.stderr!r}")
+        c.check("option as the input", c.run("--convert", "--pages=1", out).returncode == 2)
+        c.check("option as an inspect input", c.run("--inspect", "--password=x").returncode == 2)
+        c.check("option as a batch folder", c.run("--batch", str(work), "--recursive").returncode == 2)
 
         c.check("missing input", c.run("--convert", str(work / "missing.pdf"), out).returncode == 3)
         c.check("directory input", c.run("--convert", tmp, out).returncode == 3)
