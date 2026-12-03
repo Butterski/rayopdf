@@ -2981,13 +2981,386 @@ void AppendFrameBox(std::string& out, uint8_t dir, float x0, float y0, float x1,
     out.push_back(']');
 }
 
-// Glyphs [k0, k1) of `line` as JSON's "lines" give a line: {"page","box","text"}, with `words`
-// also "words":[{"box","text"}...]. The text joins the glyphs' texts with one space at each word
-// break; inline images (kGlyphImage) are left out, and a word of nothing else too. `text` is
-// scratch.
+bool IsAsciiPunct(char c) {
+    return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') || (c >= '{' && c <= '~');
+}
+
+// Bytes of the blocks' Markdown the JSON spans may examine in one document (SpanAligner); past it
+// the spans left are null and WriteCounts::limitHits counts one.
+constexpr uint64_t kSpanWork = uint64_t(1) << 27;
+// How much further than its window a word of 4 bytes or more is looked for (SpanAligner::Find).
+constexpr size_t kSpanResync = 4096;
+
+// The JSON spans (--json-detail=lines|words): where each line and word of a block stands in the
+// block's Markdown, as half-open UTF-8 byte offsets. The words are looked for in order from a
+// cursor, the Markdown's markup skipped: a backslash before ASCII punctuation, a link's tail
+// "](…)", a whole image "![…](…)", "[^", "[" and "]", a tag ("<" before a letter, "/" or "!"
+// through ">"), runs of * _ ~ ` | $, and line breaks (with the quote marks after them). A word
+// matches where its first character is equal: the same, the same letter in the other case (ASCII
+// and Latin-1), the Unicode superscript or subscript form of it, an apostrophe for a backtick (a
+// code span's), or the character reference of & < > ". Inside the word a soft hyphen is skipped,
+// markup in the Markdown too, a footnote reference [^N] takes the word's mark (1 to 3 characters),
+// and at the end of a line a rest of hyphens counts as matched (dehyphenation). A word is looked
+// for within 32 + 2 x its bytes of text after the cursor (markup not counted), one of 4 bytes or
+// more also up to kSpanResync bytes further; a match moves the cursor past it. A word not found
+// in LaTeX mode spans the first formula ($…$, $$…$$) that has not ended before the cursor and
+// starts within its window (the formula's LaTeX does not hold its text); else it gets null.
+class SpanAligner {
+public:
+    struct Span {
+        size_t start = 0, end = 0;
+        bool found = false;
+    };
+
+    explicit SpanAligner(WriteCounts& counts) : counts_(counts) {}
+
+    // A new block whose Markdown is `md`: the cursor after its own prefix (quote marks, an alert's
+    // title line, indent, a heading's "#" marker, a list item's marker and task box, a footnote's
+    // "[^N]: " or, `plain`, "N ", and an anchor); with `latex` its formulas found, the span of a
+    // word not found in the text being the formula's within its window.
+    void Begin(std::string_view md, const Block& block, bool plain, bool latex) {
+        md_ = md;
+        const size_t n = md_.size();
+        size_t at = 0;
+        const auto quotes = [&]() {
+            while (md_.compare(at, 2, "> ") == 0) at += 2;
+        };
+        quotes();
+        if (block.alert != 0 && block.quote > 0) {
+            const size_t line = md_.find('\n', at);
+            at = line == std::string_view::npos ? n : line + 1;
+            quotes();
+        }
+        while (at < n && md_[at] == ' ') ++at;
+        const auto digits = [&](size_t j) {
+            while (j < n && md_[j] >= '0' && md_[j] <= '9') ++j;
+            return j;
+        };
+        if (block.kind == BlockKind::Heading) {
+            while (at < n && md_[at] == '#') ++at;
+            if (at < n && md_[at] == ' ') ++at;
+        } else if (block.kind == BlockKind::ListItem) {
+            size_t j = digits(at);
+            if (j > at && j < n && (md_[j] == '.' || md_[j] == ')')) {
+                ++j;
+            } else if (j == at && j < n && md_[j] == '-') {
+                ++j;
+            }
+            if (j > at && j < n && md_[j] == ' ') {
+                at = j + 1;
+                if (md_.compare(at, 4, "[ ] ") == 0 || md_.compare(at, 4, "[x] ") == 0) at += 4;
+            }
+        } else if (block.kind == BlockKind::Footnote) {
+            const size_t from = plain ? at : at + 2;
+            const size_t j = digits(from);
+            if (!plain && md_.compare(at, 2, "[^") == 0 && j > from && md_.compare(j, 3, "]: ") == 0) at = j + 3;
+            if (plain && j > from && j < n && md_[j] == ' ') at = j + 1;
+        }
+        at += AnchorLength(md_.substr(at));
+        cursor_ = at;
+        formulas_.clear();
+        if (latex) FindFormulas();
+    }
+
+    // Glyphs [k0, k1) of `line`: its words, split as AppendDetailLine splits them, looked for in
+    // order; LineSpan() runs from the first found word's start to the last one's end.
+    void AlignLine(const PageData& page, const Line& line, uint32_t k0, uint32_t k1) {
+        const auto glyph = [&](uint32_t k) -> const Glyph& { return page.glyphs[page.lineGlyphs[line.first + k]]; };
+        words_.clear();
+        line_ = Span();
+        for (uint32_t k = k0; k < k1;) {
+            word_.clear();
+            bool any = false;
+            do {
+                const Glyph& g = glyph(k);
+                if (!(g.flags & kGlyphImage)) {
+                    word_ += page.GlyphText(g);
+                    any = true;
+                }
+            } while (++k < k1 && !(glyph(k).flags & kGlyphSpaceBefore));
+            if (!any) continue;
+            Span span;
+            span.found = !word_.empty() && Find(word_, k >= k1, span);
+            words_.push_back(span);
+            if (!span.found) continue;
+            if (!line_.found) line_.start = span.start;
+            line_.end = span.end;
+            line_.found = true;
+        }
+    }
+
+    const Span& LineSpan() const { return line_; }
+    // The span of the line's `i`th word (of those with a glyph that is no image).
+    const Span& WordSpan(size_t i) const { return words_[i]; }
+
+private:
+    // Adds `bytes` to the document's work; false once it is past kSpanWork (counted once).
+    bool Spend(uint64_t bytes) {
+        work_ += bytes;
+        if (work_ <= kSpanWork) return true;
+        if (!spent_) counts_.limitHits++;
+        spent_ = true;
+        return false;
+    }
+
+    static uint32_t Fold(uint32_t cp) {
+        if (cp >= 'A' && cp <= 'Z') return cp + 0x20;
+        if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) return cp + 0x20;
+        return cp;
+    }
+
+    // Whether the Markdown at `i` shows `cp` (SpanAligner's equal characters); `length` its bytes.
+    bool Equal(size_t i, uint32_t cp, size_t& length) const {
+        if (i >= md_.size()) return false;
+        const unsigned char c = static_cast<unsigned char>(md_[i]);
+        if (c == '&') {
+            static constexpr std::pair<std::string_view, uint32_t> kReferences[] = {
+                {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}};
+            for (const auto& [reference, ch] : kReferences) {
+                if (cp == ch && md_.compare(i, reference.size(), reference) == 0) {
+                    length = reference.size();
+                    return true;
+                }
+            }
+        }
+        uint32_t m = c;
+        length = 1;
+        if (c >= 0x80 && !Utf8::Decode(md_, i, m, length)) m = c, length = 1;
+        if (m == cp || Fold(m) == Fold(cp) || (cp == '`' && m == '\'')) return true;
+        return m >= 0x80 && (ScriptForm(cp, true) == m || ScriptForm(cp, false) == m);
+    }
+
+    // The bytes of the markup unit at `i`, 0 when none starts there.
+    size_t MarkupAt(size_t i) {
+        const size_t n = md_.size();
+        switch (md_[i]) {
+        case '\\': return i + 1 < n && IsAsciiPunct(md_[i + 1]) ? 1 : 0;
+        case ']': {
+            if (i + 1 >= n || md_[i + 1] != '(') return 1;
+            const bool angle = i + 2 < n && md_[i + 2] == '<';
+            const size_t close = angle ? md_.find(">)", i + 3) : md_.find(')', i + 2);
+            if (close == std::string_view::npos) return 1;
+            const size_t end = close + (angle ? 2 : 1);
+            Spend(end - i);
+            return end - i;
+        }
+        case '!': {
+            if (i + 1 >= n || md_[i + 1] != '[') return 0;
+            const size_t tail = md_.find("](", i + 2);
+            if (tail == std::string_view::npos) return 0;
+            Spend(tail - i);
+            return tail + MarkupAt(tail) - i;
+        }
+        case '[': return i + 1 < n && md_[i + 1] == '^' ? 2 : 1;
+        case '<': {
+            if (i + 1 >= n) return 0;
+            const char next = md_[i + 1];
+            if (!((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || next == '/' || next == '!')) return 0;
+            const size_t close = md_.find('>', i + 1);
+            if (close == std::string_view::npos) return 0;
+            Spend(close - i);
+            return close + 1 - i;
+        }
+        case '*':
+        case '_':
+        case '~':
+        case '`':
+        case '|':
+        case '$': {
+            size_t end = i + 1;
+            while (end < n && md_[end] == md_[i]) ++end;
+            return end - i;
+        }
+        case '\n': {
+            size_t end = i + 1;
+            while (md_.compare(end, 2, "> ") == 0) end += 2;
+            return end - i;
+        }
+        default: return 0;
+        }
+    }
+
+    static uint32_t CodePoint(std::string_view t, size_t at, size_t& length) {
+        const unsigned char c = static_cast<unsigned char>(t[at]);
+        uint32_t cp = c;
+        length = 1;
+        if (c >= 0x80 && !Utf8::Decode(t, at, cp, length)) cp = c, length = 1;
+        return cp;
+    }
+
+    // `word` matched from `at` (its first character equal there); `end` after its last byte.
+    bool MatchAt(size_t at, std::string_view word, bool lineEnd, size_t& end) {
+        size_t i = at, w = 0;
+        bool started = false;
+        uint64_t steps = 0;
+        while (w < word.size()) {
+            ++steps;
+            size_t wl = 0, ml = 0;
+            const uint32_t cp = CodePoint(word, w, wl);
+            if (cp == 0xAD) {
+                w += wl;
+                continue;
+            }
+            // A link's tail inside the word ("13](#p2-3)]."): markup, though its "]" may equal the
+            // word's bracket, which then follows it.
+            if (started && i + 1 < md_.size() && md_[i] == ']' && md_[i + 1] == '(' && md_[i - 1] != '\\') {
+                if (const size_t m = MarkupAt(i); m > 1) {
+                    i += m;
+                    continue;
+                }
+            }
+            // A backslash escape whose character is the word's: both bytes ("\\n" for "\n").
+            if (i + 1 < md_.size() && md_[i] == '\\' && IsAsciiPunct(md_[i + 1]) &&
+                cp == static_cast<unsigned char>(md_[i + 1])) {
+                i += 2, w += wl;
+                started = true;
+                continue;
+            }
+            if (Equal(i, cp, ml)) {
+                i += ml, w += wl;
+                started = true;
+                continue;
+            }
+            if (!started) break;
+            // A line ending in a hyphen the Markdown joined.
+            if (lineEnd) {
+                size_t r = w;
+                while (r < word.size()) {
+                    size_t rl = 0;
+                    const uint32_t h = CodePoint(word, r, rl);
+                    if (h != '-' && h != 0xAD && h != 0x2010) break;
+                    r += rl;
+                }
+                if (r == word.size()) {
+                    w = r;
+                    break;
+                }
+            }
+            if (i >= md_.size()) break;
+            // A footnote reference takes the word's mark: up to the character the Markdown goes on with.
+            if (md_.compare(i, 2, "[^") == 0) {
+                size_t j = i + 2;
+                while (j < md_.size() && md_[j] >= '0' && md_[j] <= '9') ++j;
+                if (j > i + 2 && j < md_.size() && md_[j] == ']') {
+                    const size_t after = j + 1;
+                    for (int taken = 0; taken < 3 && w < word.size(); ++taken) {
+                        if (taken > 0 && Equal(after, CodePoint(word, w, wl), ml)) break;
+                        CodePoint(word, w, wl);
+                        w += wl;
+                    }
+                    i = after;
+                    continue;
+                }
+            }
+            if (const size_t m = MarkupAt(i)) {
+                i += m;
+                continue;
+            }
+            break;
+        }
+        Spend(steps);
+        if (!started || w < word.size()) return false;
+        end = i;
+        return true;
+    }
+
+    // Looks for `word` (the last of its line with `lineEnd`) from the cursor; moves the cursor past
+    // it when found.
+    bool Find(std::string_view word, bool lineEnd, Span& span) {
+        if (spent_) return false;
+        size_t w = 0, wl = 0;
+        uint32_t first = CodePoint(word, 0, wl);
+        while (first == 0xAD && w + wl < word.size()) first = CodePoint(word, w += wl, wl);
+        const size_t window = 32 + 2 * word.size();
+        const size_t reach = word.size() >= 4 ? window + kSpanResync : 0;
+        const size_t n = md_.size();
+        size_t i = cursor_, plain = 0;
+        while (i < n && (plain <= window || i - cursor_ <= reach)) {
+            if (!Spend(1)) return false;
+            size_t ml = 0, end = 0;
+            if (Equal(i, first, ml) && MatchAt(i, word, lineEnd, end)) {
+                span.start = i, span.end = end;
+                cursor_ = end;
+                return true;
+            }
+            if (spent_) return false;
+            if (const size_t m = MarkupAt(i)) {
+                i += m;
+                continue;
+            }
+            CodePoint(md_, i, ml);
+            i += ml, plain += ml;
+        }
+        // A word of a formula the Markdown writes as LaTeX ($…$, $$…$$): the formula's span, the
+        // first one that has not ended before the cursor and starts within the window.
+        for (const Span& formula : formulas_) {
+            if (formula.end <= cursor_) continue;
+            if (formula.start > cursor_ + window) break;
+            span.start = formula.start, span.end = formula.end;
+            cursor_ = std::max(cursor_, formula.start);
+            return true;
+        }
+        return false;
+    }
+
+    // The formulas of md_ ($…$ and $$…$$, an escaped dollar not counted) into formulas_.
+    void FindFormulas() {
+        if (md_.find('$') == std::string_view::npos) return;
+        const size_t n = md_.size();
+        const auto dollar = [&](size_t from) {
+            for (size_t at = md_.find('$', from); at != std::string_view::npos; at = md_.find('$', at + 1)) {
+                size_t run = 0;
+                while (at > run && md_[at - run - 1] == '\\') ++run;
+                if (run % 2 == 0) return at;
+            }
+            return std::string_view::npos;
+        };
+        for (size_t at = dollar(0); at != std::string_view::npos && at + 1 < n;) {
+            const bool display = md_[at + 1] == '$';
+            size_t close = dollar(at + (display ? 2 : 1));
+            if (close == std::string_view::npos || (display && (close + 1 >= n || md_[close + 1] != '$'))) break;
+            close += display ? 2 : 1;
+            Span formula;
+            formula.start = at, formula.end = close, formula.found = true;
+            formulas_.push_back(formula);
+            at = dollar(close);
+        }
+        Spend(n);
+    }
+
+    WriteCounts& counts_;
+    std::string_view md_;
+    size_t cursor_ = 0;
+    uint64_t work_ = 0;
+    bool spent_ = false;
+    std::vector<Span> words_;
+    Span line_;
+    std::vector<Span> formulas_;  // the block's formulas (FindFormulas)
+    std::string word_;
+};
+
+// `,"span":[start,end]` or `,"span":null`.
+void AppendSpan(std::string& out, const SpanAligner::Span& span) {
+    AppendKey(out, "span");
+    if (!span.found) {
+        out += "null";
+        return;
+    }
+    out.push_back('[');
+    out += std::to_string(span.start);
+    out.push_back(',');
+    out += std::to_string(span.end);
+    out.push_back(']');
+}
+
+// Glyphs [k0, k1) of `line` as JSON's "lines" give a line: {"page","box","text","span"}, with
+// `words` also "words":[{"box","text","span"}...]. The text joins the glyphs' texts with one space
+// at each word break; inline images (kGlyphImage) are left out, and a word of nothing else too.
+// The spans are `spans`' (SpanAligner, its block begun). `text` is scratch.
 void AppendDetailLine(std::string& out, const PageData& page, const Line& line, uint32_t k0, uint32_t k1, bool words,
-                      std::string& text) {
+                      std::string& text, SpanAligner& spans) {
     const auto glyph = [&](uint32_t k) -> const Glyph& { return page.glyphs[page.lineGlyphs[line.first + k]]; };
+    spans.AlignLine(page, line, k0, k1);
     text.clear();
     bool space = false;
     for (uint32_t k = k0; k < k1; ++k) {
@@ -3004,9 +3377,10 @@ void AppendDetailLine(std::string& out, const PageData& page, const Line& line, 
     AppendFrameBox(out, line.dir, line.u0, line.vb, line.u1, line.vt);
     AppendKey(out, "text");
     Batch::AppendJsonString(out, text);
+    AppendSpan(out, spans.LineSpan());
     if (words) {
         out += ",\"words\":[";
-        bool first = true;
+        size_t written = 0;
         for (uint32_t k = k0; k < k1;) {
             float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
             bool any = false;
@@ -3020,11 +3394,11 @@ void AppendDetailLine(std::string& out, const PageData& page, const Line& line, 
                 }
             } while (++k < k1 && !(glyph(k).flags & kGlyphSpaceBefore));
             if (!any) continue;
-            out += first ? "{" : ",{";
-            first = false;
+            out += written == 0 ? "{" : ",{";
             AppendFrameBox(out, line.dir, x0, y0, x1, y1);
             AppendKey(out, "text");
             Batch::AppendJsonString(out, text);
+            AppendSpan(out, spans.WordSpan(written++));
             out.push_back('}');
         }
         out.push_back(']');
@@ -3124,17 +3498,19 @@ void AppendAnnotations(std::string& out, const std::vector<PageData>& pages, std
 }
 
 // `,"lines":[...]` of `block` (WriteJson with JsonDetail Lines or Words): its lines in order, a
-// table's cells' lines cell by cell, none for an image or a comment.
+// table's cells' lines cell by cell, none for an image or a comment; their spans in `md`, the
+// block's Markdown (`plain` and `latex` as written), by `spans`.
 void AppendBlockLines(std::string& out, const std::vector<PageData>& pages, const BlockList& list, const Block& block,
-                      bool words, std::string& text) {
+                      bool words, std::string& text, std::string_view md, bool plain, bool latex, SpanAligner& spans) {
     out += ",\"lines\":[";
     const size_t start = out.size();
     const auto add = [&](const PageData& page, const Line& line, uint32_t k0, uint32_t k1) {
         if (k0 >= k1) return;
         if (out.size() > start) out.push_back(',');
-        AppendDetailLine(out, page, line, k0, k1, words, text);
+        AppendDetailLine(out, page, line, k0, k1, words, text, spans);
     };
     if (block.kind != BlockKind::Comment && block.kind != BlockKind::Image) {
+        spans.Begin(md, block, plain, latex);
         for (uint32_t bl = block.first; bl < block.first + block.count; ++bl) {
             const BlockLine& ref = list.lines[bl];
             const PageData& page = pages[ref.page];
@@ -3369,6 +3745,7 @@ void WriteJson(const std::vector<PageData>& pages, const BlockList& list, bool r
     out += ",\"blocks\":[";
     std::vector<PageBox> boxes;
     AnchorCursor anchors(settings.anchors);
+    SpanAligner spans(counts);
     for (size_t w = 0; w < written.size(); ++w) {
         const WrittenBlock& entry = written[w];
         const Block& block = list.blocks[entry.block];
@@ -3452,7 +3829,8 @@ void WriteJson(const std::vector<PageData>& pages, const BlockList& list, bool r
             out.push_back('"');
         }
         if (settings.jsonDetail != JsonDetail::Blocks)
-            AppendBlockLines(out, pages, list, block, settings.jsonDetail == JsonDetail::Words, text);
+            AppendBlockLines(out, pages, list, block, settings.jsonDetail == JsonDetail::Words, text, md, settings.plain,
+                             math == MathMode::Latex, spans);
         AppendKey(out, "markdown");
         Batch::AppendJsonString(out, std::string_view(markdown).substr(entry.begin, entry.end - entry.begin));
         out.push_back('}');
@@ -3461,10 +3839,6 @@ void WriteJson(const std::vector<PageData>& pages, const BlockList& list, bool r
 }
 
 namespace {
-
-bool IsAsciiPunct(char c) {
-    return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') || (c >= '{' && c <= '~');
-}
 
 // The text of a heading's Markdown into `text`: without quote marks, its "#" marker, its anchor
 // and backslash escapes.

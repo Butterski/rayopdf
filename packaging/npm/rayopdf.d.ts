@@ -73,6 +73,8 @@ export interface Chunk {
 export interface JsonWord {
   box: Rect;
   text: string;
+  /** UTF-8 byte offsets [start, end) of the word in its block's markdown (index the UTF-8 encoding), or null when not found there. */
+  span: [number, number] | null;
 }
 
 /** A line of a block (jsonDetail "lines" or "words"). */
@@ -80,6 +82,8 @@ export interface JsonLine {
   page: number;
   box: Rect;
   text: string;
+  /** UTF-8 byte offsets [start, end) of the line in its block's markdown (index the UTF-8 encoding), or null when not found there. */
+  span: [number, number] | null;
   words?: JsonWord[];
 }
 

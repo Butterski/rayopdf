@@ -167,15 +167,17 @@ With `--json-detail=lines` or `--json-detail=words`, every block also has `lines
 
 ```json
 {"type":"heading","page":1,"boxes":[...],"level":1,
- "lines":[{"page":1,"box":[72.00,700.10,310.45,718.30],"text":"Results",
-           "words":[{"box":[72.00,700.10,310.45,718.30],"text":"Results"}]}],"markdown":"# Results"}
+ "lines":[{"page":1,"box":[72.00,700.10,310.45,718.30],"text":"Results","span":[2,9],
+           "words":[{"box":[72.00,700.10,310.45,718.30],"text":"Results","span":[2,9]}]}],
+ "markdown":"# Results"}
 ```
 
 | Field | Value |
 |---|---|
-| `lines` | The block's lines in reading order: `page`, `box` (`[x0,y0,x1,y1]`, as in `boxes`) and `text`. A table lists the lines of its cells, cell by cell; an image and a comment have `[]`. |
+| `lines` | The block's lines in reading order: `page`, `box` (`[x0,y0,x1,y1]`, as in `boxes`), `text` and `span`. A table lists the lines of its cells, cell by cell; an image and a comment have `[]`. |
 | `text` | The line's text as the page shows it: words joined by one space, without markup, without a list item's marker or inline images. A word hyphenated at the end of a line keeps its hyphen here. |
-| `words` | `--json-detail=words` only: the line's words, each with its `box` and `text`. |
+| `span` | Where the line (or the word) stands in the block's `markdown`: `[start,end]`, byte offsets into its UTF-8 bytes, `end` excluded, so `markdown`'s bytes `start` to `end` hold the text with whatever markup and escapes the Markdown wrote inside it (`5\*3`, a line's `a **bold** word`, `x²` for x2, `claim[^1]` for a word with its footnote mark, `exam` for a line's `exam-` joined to the next line). With `--math=latex` a word of a formula the Markdown writes as LaTeX spans the whole formula (`$…$` or `$$…$$`). A line's span runs from its first found word to its last. `null` when the text is not found in the Markdown (a word the Markdown leaves out or rewrites), and for the spans left past a document-wide work budget that only hostile files reach (counted in `limit_hits`). In JavaScript and Python, index the UTF-8 encoding (`Buffer.from(markdown)`, `markdown.encode()`), not the string. Measured on 2026-12-03 with each suite's options: 99.94 % of the words have a span on DocLayNet's development pages (6,489 pages), 99.50 % on OmniParseBench's development pages (1,074, `--math=latex`) and 99.53 % on READoc's 300 development documents (`--math=latex`; 99.96 % with the default options). |
+| `words` | `--json-detail=words` only: the line's words, each with its `box`, `text` and `span`. |
 
 Last, every block has `markdown`: exactly the bytes the Markdown output writes for it. The
 blocks' `markdown` values occur in the Markdown output in the same order, so a program can find

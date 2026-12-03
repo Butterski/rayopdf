@@ -3,9 +3,9 @@
 // plain text without inline markup, emphasis delimiters a CommonMark reader takes as such, every
 // table as HTML or as a pipe table, page furniture kept, ASCII quotes, small-capitals headings as
 // printed, the exact recovery they turn off, chunks for retrieval (WriteChunks), the layout
-// inspector (WriteInspect), the JSON output's lines and words, plain text (WriteText), HTML
-// (WriteHtml) and internal links (layout/anchors.h). Exit codes 2000-2049, 2650-2699 and
-// 2900-2949.
+// inspector (WriteInspect), the JSON output's lines and words and their spans, plain text
+// (WriteText), HTML (WriteHtml) and internal links (layout/anchors.h). Exit codes 2000-2049,
+// 2650-2699, 2900-2949 and 2950-2999.
 #include "check.h"
 #include "exact_builder.h"
 #include "pdf_builder.h"
@@ -909,19 +909,19 @@ void TestJsonDetail() {
                       Count(words, "\"words\":[") == 2 && Strings(blocks, "markdown") == Strings(lines, "markdown") &&
                       Strings(blocks, "markdown") == Strings(words, "markdown"),
                   2650);
-    // A line's page, box (the heading at 24 points from x 72 on baseline 740) and text, before
-    // the block's Markdown.
+    // A line's page, box (the heading at 24 points from x 72 on baseline 740), text and span in the
+    // block's Markdown (after "# "), before the block's Markdown.
     const std::vector<std::string> lineTexts{"Annual Review", "The year brought steady growth across every region."};
     RAYOPDF_CHECK(Contains(lines, "\"lines\":[{\"page\":1,\"box\":[72.00,735.20,228.00,759.20],"
-                                  "\"text\":\"Annual Review\"}],\"markdown\":\"# Annual Review\"") &&
+                                  "\"text\":\"Annual Review\",\"span\":[2,15]}],\"markdown\":\"# Annual Review\"") &&
                       Strings(lines, "text") == lineTexts,
                   2651);
     // Words: split at the word breaks, each with its box.
     const std::vector<std::string> texts = Strings(words, "text");
     RAYOPDF_CHECK(texts.size() == 12 && texts[0] == "Annual Review" && texts[1] == "Annual" && texts[2] == "Review" &&
                       texts[4] == "The" && texts[11] == "region." &&
-                      Contains(words, "\"words\":[{\"box\":[72.00,735.20,144.00,759.20],\"text\":\"Annual\"},"
-                                      "{\"box\":[156.00,735.20,228.00,759.20],\"text\":\"Review\"}]"),
+                      Contains(words, "\"words\":[{\"box\":[72.00,735.20,144.00,759.20],\"text\":\"Annual\",\"span\":[2,8]},"
+                                      "{\"box\":[156.00,735.20,228.00,759.20],\"text\":\"Review\",\"span\":[9,15]}]"),
                   2652);
     // A table's lines are its cells' lines, cell by cell.
     const std::vector<std::string> table = Strings(Run(TablePage, JsonSettings(JsonDetail::Lines)), "text");
@@ -1463,6 +1463,77 @@ void TestInternalLinks() {
     RAYOPDF_CHECK(Contains(turned, "(#p3-1)") && !Contains(turned, "p3-2") && AnchorsFound(turned), 2911);
 }
 
+// The bytes of its block's Markdown that the first line or word of `json` whose text is `text`
+// spans: "" for a null span, "?" when there is no such line or word.
+std::string SpanText(const std::string& json, std::string_view text) {
+    const std::string marker = "\"text\":\"" + std::string(text) + "\",\"span\":";
+    size_t at = json.find(marker);
+    if (at == std::string::npos) return "?";
+    at += marker.size();
+    if (json.compare(at, 4, "null") == 0) return "";
+    char* next = nullptr;
+    const size_t start = std::strtoul(json.c_str() + at + 1, &next, 10);
+    const size_t end = std::strtoul(next + 1, nullptr, 10);
+    const size_t md = json.find("\"markdown\":\"", at);
+    const std::vector<std::string> markdown = Strings(json.substr(md), "markdown");
+    return markdown.empty() || end > markdown[0].size() || start > end ? "?" : markdown[0].substr(start, end - start);
+}
+
+// A word with an escaped star, a word broken at the end of a line ("exam-" / "ple"), a variable
+// with a raised digit (a formula's script, "x²"), and a footnote whose back link the Markdown
+// leaves out.
+std::vector<PageData> SpanPage() {
+    std::vector<PageData> pages{NewPage(1)};
+    PageData& page = pages[0];
+    AddText(page, "The price is 5*3 in total.", 72, 700, 10);
+    AddText(page, "Here we see an exam-", 72, 650, 10);
+    AddText(page, "ple of a joined word.", 72, 638, 10);
+    float x = AddText(page, "The area is ", 72, 600, 10);
+    x = AddText(page, "x", x, 600, 10, kGlyphItalic);
+    x = AddText(page, "2", x, 604, 6);
+    x = AddText(page, " here, as the note says.", x, 600, 10);
+    AddText(page, "1", x, 604, 6);
+    x = AddText(page, "1", 72, 104, 5);
+    AddText(page, "Smith, Collected Essays, 2020. \xE2\x86\xA9", x, 100, 8);
+    return pages;
+}
+
+void TestJsonSpans() {
+    // A heading's line after its "## ".
+    const std::string sections = Run(SectionsPage, JsonSettings(JsonDetail::Lines));
+    Show("spans of sections", sections);
+    RAYOPDF_CHECK(Contains(sections, "\"text\":\"Results\",\"span\":[3,10]}],\"markdown\":\"## Results\""), 2950);
+    const std::string words = Run(SpanPage, JsonSettings(JsonDetail::Words));
+    Show("spans", words);
+    // A word with an escaped star spans the escape.
+    RAYOPDF_CHECK(SpanText(words, "5*3") == "5\\*3", 2951);
+    // A word broken at the end of a line: "exam-" spans "exam", "ple" the rest of the word.
+    RAYOPDF_CHECK(SpanText(words, "exam-") == "exam" && SpanText(words, "ple") == "ple" &&
+                      Contains(words, "\"markdown\":\"Here we see an example of a joined word.\""),
+                  2952);
+    // A list item's line after its marker.
+    RAYOPDF_CHECK(SpanText(Run(BulletPage, JsonSettings(JsonDetail::Lines)), "first item") == "first item", 2953);
+    // A pipe table's cells.
+    const std::string table = Run(TablePage, JsonSettings(JsonDetail::Words));
+    Show("spans of a table", table);
+    RAYOPDF_CHECK(SpanText(table, "Alpha") == "Alpha" && SpanText(table, "34") == "34", 2954);
+    // A formula's script in its Unicode form.
+    RAYOPDF_CHECK(SpanText(words, "x2") == "x\xC2\xB2", 2955);
+    // A footnote reference takes the word's mark.
+    RAYOPDF_CHECK(SpanText(words, "says.1") == "says.[^1]", 2956);
+    // An anchor (internal links) before a heading's text.
+    OutputSettings anchored = LinkSettings(OutputFormat::Json);
+    anchored.jsonDetail = JsonDetail::Words;
+    const std::string links = Run(CrossPages, anchored);
+    Show("spans with internal links", links);
+    RAYOPDF_CHECK(SpanText(links, "Results") == "Results" && Contains(links, "\"text\":\"Results\",\"span\":[19,26]") &&
+                      SpanText(links, "see") == "see" && SpanText(links, "[12,") == "[\\[12](#p2-2)," &&
+                      SpanText(links, "13].") == "13](#p2-3)].",
+                  2957);
+    // A word the Markdown leaves out has no span.
+    RAYOPDF_CHECK(SpanText(words, "\xE2\x86\xA9") == "" && SpanText(words, "Smith,") == "Smith,", 2958);
+}
+
 } // namespace
 
 int main() {
@@ -1491,6 +1562,7 @@ int main() {
     TestLimitsReported();
     TestMarkedTextBudget();
     TestInternalLinks();
+    TestJsonSpans();
     std::puts("layout output tests passed");
     return 0;
 }

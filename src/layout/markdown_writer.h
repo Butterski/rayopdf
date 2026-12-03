@@ -171,11 +171,14 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& blocks, bool
 // its destination led to none).
 // `counts` as WriteMarkdown counts; each block's Markdown as WriteMarkdown
 // writes it with `settings` (page markers aside). With `settings.jsonDetail` Lines or Words every
-// block also has "lines":[{"page","box":[x0,y0,x1,y1],"text"}...] before "markdown": its lines in
-// order (a table's: its cells' lines, cell by cell; an image or a comment: none), each line's box
-// on the upright page and its text as the page shows it (words joined by one space, a list item's
-// marker and inline images left out); with Words each line also has "words":[{"box","text"}...],
-// split at the line's word breaks. With `settings.fields` holding fields, "fields":[{"name","type",
+// block also has "lines":[{"page","box":[x0,y0,x1,y1],"text","span"}...] before "markdown": its
+// lines in order (a table's: its cells' lines, cell by cell; an image or a comment: none), each
+// line's box on the upright page and its text as the page shows it (words joined by one space, a
+// list item's marker and inline images left out); with Words each line also has
+// "words":[{"box","text","span"}...], split at the line's word breaks. "span" is [start,end], the
+// UTF-8 bytes of the block's "markdown" the line or word was written as, or null when it is not
+// found there (a per-document work budget, past which spans are null and counted as a limit hit).
+// With `settings.fields` holding fields, "fields":[{"name","type",
 // "value","page","box":[x0,y0,x1,y1],"read_only","required"}...] follows "pages" and "outline": value null, a
 // string, a list of strings (a choice of several) or a boolean (a check box). Pages with markup
 // annotations (PageData::markups) add "annotations":[{"page","type","boxes":[[x0,y0,x1,y1]...],
