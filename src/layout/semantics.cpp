@@ -1243,9 +1243,29 @@ bool EndsInBackLink(const PageData& page, const Line& line) {
     return false;
 }
 
-constexpr size_t kMaxNoteRefs = 1u << 14;
+constexpr size_t kMaxNoteRefs = 1u << 14;      // references per document at least, kPageNoteRefs a page more
+constexpr size_t kPageNoteRefs = 1024;         // references per page
 constexpr size_t kNoteScan = 64;  // references of one key looked at per note
-constexpr uint64_t kBottomChecks = uint64_t(1) << 22;  // line comparisons AtBottom may make per document
+// Line comparisons AtBottom may make: kBottomChecks per document at least, kBottomPageChecks a
+// page more, at most kBottomPageCap on one page.
+constexpr uint64_t kBottomChecks = uint64_t(1) << 22, kBottomPageChecks = uint64_t(1) << 14,
+                   kBottomPageCap = uint64_t(1) << 20;
+
+// A heuristic's work budget (roadmap D8): `total` for the document, at most `cap` of it on any
+// one page; Take is false, and takes nothing, past either. Pages come in order.
+struct DocumentBudget {
+    DocumentBudget(uint64_t base, uint64_t perPage, size_t pages, uint64_t pageCap)
+        : total(std::max(base, perPage * uint64_t(pages))), cap(pageCap), left(pageCap) {}
+    bool Take(uint32_t p, uint64_t cost) {
+        if (p != page) page = p, left = cap;
+        if (cost > total || cost > left) return false;
+        total -= cost, left -= cost;
+        return true;
+    }
+    uint64_t total, cap, left;
+    uint32_t page = UINT32_MAX;
+};
+
 constexpr size_t kMaxFloatRun = 256;  // floats (captions, tables, images) a paragraph runs on around
 constexpr float kProseWidth = 15.0f;  // ems a column of prose is wide at least
 
@@ -1313,10 +1333,9 @@ bool ChartText(const std::vector<PageData>& pages, const std::vector<Info>& info
 // (a running footer or page number left on a single page). Superscript-marked lines higher up are
 // author affiliations (set in the title block at the size of the text below them) or table notes,
 // and stay where they are. Fails closed (no note) once `budget` runs out.
-bool AtBottom(const std::vector<Info>& infos, uint32_t begin, uint32_t end, uint32_t at, uint64_t& budget) {
+bool AtBottom(const std::vector<Info>& infos, uint32_t begin, uint32_t end, uint32_t at, DocumentBudget& budget) {
     const Info& note = infos[at];
-    if (2 * uint64_t(end - begin) > budget) return false;
-    budget -= 2 * uint64_t(end - begin);
+    if (!budget.Take(note.page, 2 * uint64_t(end - begin))) return false;
     const auto under = [&](const Info& o) {
         return o.dir == note.dir && o.baseline < note.baseline && o.chars > 0 && o.u0 < note.u1 && o.u1 > note.u0;
     };
@@ -1334,17 +1353,20 @@ bool AtBottom(const std::vector<Info>& infos, uint32_t begin, uint32_t end, uint
     return true;
 }
 
-constexpr uint64_t kRuleChecks = uint64_t(1) << 22;  // shapes RuleBetween may look at per document
-constexpr uint64_t kCardChecks = uint64_t(1) << 22;  // lines and blocks card titles may look at per document
+// Shapes RuleBetween, and lines and blocks card titles, may look at: per document at least the
+// first, a page more the second, on one page at most the third.
+constexpr uint64_t kRuleChecks = uint64_t(1) << 22, kRulePageChecks = uint64_t(1) << 16,
+                   kRulePageCap = uint64_t(1) << 20;
+constexpr uint64_t kCardChecks = uint64_t(1) << 22, kCardPageChecks = uint64_t(1) << 14,
+                   kCardPageCap = uint64_t(1) << 20;
 
 // A horizontal rule (at most 3 points high) between two lines of one page that runs under both
 // of them: the edge of a frame or a separator. Shapes looked at count against `budget`; once it
 // runs out the answer is no.
-bool RuleBetween(const std::vector<PageData>& pages, const BlockLine& a, const BlockLine& b, uint64_t& budget) {
+bool RuleBetween(const std::vector<PageData>& pages, const BlockLine& a, const BlockLine& b, DocumentBudget& budget) {
     if (a.page != b.page) return false;
     const PageData& page = pages[a.page];
-    if (page.shapes.size() > budget) return false;
-    budget -= page.shapes.size();
+    if (!budget.Take(a.page, page.shapes.size())) return false;
     const Line& upper = page.lines[a.line];
     const Line& lower = page.lines[b.line];
     if (upper.dir != 0 || lower.dir != 0) return false;
@@ -1409,12 +1431,20 @@ void FindNotes(const std::vector<PageData>& pages, std::vector<Info>& infos, flo
     std::vector<Ref> refs;
     std::unordered_map<uint32_t, std::vector<uint32_t>> byKey;
     std::string text;
+    // At most kPageNoteRefs references a page, and max(kMaxNoteRefs, kPageNoteRefs a page) in all.
+    const size_t maxRefs = std::max(kMaxNoteRefs, kPageNoteRefs * pages.size());
+    uint32_t refPage = UINT32_MAX;
+    size_t pageRefs = 0;
+    const auto room = [&](uint32_t p) {
+        if (p != refPage) refPage = p, pageRefs = 0;
+        return refs.size() < maxRefs && pageRefs < kPageNoteRefs;
+    };
     // The references of line `line` of info i's page.
     const auto collect = [&](uint32_t i, const Line& line) {
         const PageData& page = pages[infos[i].page];
         uint32_t k = 0;
         while (k < line.count && IsSuperscript(page.glyphs[page.lineGlyphs[line.first + k]], line)) ++k;
-        while (k < line.count && refs.size() < kMaxNoteRefs) {
+        while (k < line.count && room(infos[i].page)) {
             if (!IsSuperscript(page.glyphs[page.lineGlyphs[line.first + k]], line)) {
                 ++k;
                 continue;
@@ -1428,12 +1458,13 @@ void FindNotes(const std::vector<PageData>& pages, std::vector<Info>& infos, flo
                 byKey[key].push_back(static_cast<uint32_t>(refs.size()));
                 refs.push_back(Ref{i, infos[i].page, page.lineGlyphs[line.first + k], end - k, key, line.baseline,
                                    line.size, false});
+                pageRefs++;
             }
             k = end;
             while (k < line.count && IsSuperscript(page.glyphs[page.lineGlyphs[line.first + k]], line)) ++k;
         }
     };
-    for (uint32_t i = 0; i < infos.size() && refs.size() < kMaxNoteRefs; ++i) {
+    for (uint32_t i = 0; i < infos.size() && refs.size() < maxRefs; ++i) {
         const PageData& page = pages[infos[i].page];
         const Line& line = page.lines[infos[i].line];
         // A display formula's raised glyphs are its scripts and limits (--math=latex).
@@ -1453,16 +1484,17 @@ void FindNotes(const std::vector<PageData>& pages, std::vector<Info>& infos, flo
     // Notes keyed by a bold letter in parentheses ("(a)", as United Kingdom statutory instruments
     // print them): a note line starting with one in a document (`letterNotes`), then references
     // in the text that follow a word without a space ("Act 1965(a)"), unraised in the body size.
-    for (uint32_t i = 0; i < infos.size() && letterNotes && refs.size() < kMaxNoteRefs; ++i) {
+    for (uint32_t i = 0; i < infos.size() && letterNotes && refs.size() < maxRefs; ++i) {
         const PageData& page = pages[infos[i].page];
         const Line& line = page.lines[infos[i].line];
         if (line.flags & (kLineFormula | kLineAnchor)) continue;
-        for (uint32_t k = 1; k + 2 < line.count && refs.size() < kMaxNoteRefs; ++k) {
+        for (uint32_t k = 1; k + 2 < line.count && room(infos[i].page); ++k) {
             const uint32_t value = BoldLetterMark(page, line, k);
             if (value == 0 || (page.glyphs[page.lineGlyphs[line.first + k]].flags & kGlyphSpaceBefore)) continue;
             byKey[kLetterKey + value].push_back(static_cast<uint32_t>(refs.size()));
             refs.push_back(Ref{i, infos[i].page, page.lineGlyphs[line.first + k], 3, kLetterKey + value, line.baseline,
                                line.size, false});
+            pageRefs++;
             k += 2;
         }
     }
@@ -1474,7 +1506,7 @@ void FindNotes(const std::vector<PageData>& pages, std::vector<Info>& infos, flo
     uint32_t notePage = 0;
     bool markerAlone = false;  // the note's first line holds only its marker: its text is on its row
     uint32_t pageBegin = 0, pageEnd = 0;  // infos of the current page
-    uint64_t budget = kBottomChecks;
+    DocumentBudget budget(kBottomChecks, kBottomPageChecks, pages.size(), kBottomPageCap);
     for (uint32_t i = 0; i < infos.size(); ++i) {
         Info& in = infos[i];
         const PageData& page = pages[in.page];
@@ -1861,7 +1893,9 @@ void TitleNotes(const std::vector<PageData>& pages, std::vector<Block>& blocks, 
     for (NoteRef& ref : refs) ref.number = renumber(ref.number);
 }
 
-constexpr uint64_t kMaxNoteGlyphs = uint64_t(1) << 22;  // glyphs of body lines searched for note references
+// Glyphs of body lines searched for note references: kMaxNoteGlyphs per document at least,
+// kPageNoteGlyphs a page more.
+constexpr uint64_t kMaxNoteGlyphs = uint64_t(1) << 22, kPageNoteGlyphs = uint64_t(1) << 14;
 
 // Footnote definitions stand in the reading flow, where a paper's source has them: each after the
 // body block that holds its reference (the paragraph it annotates, on whatever page that ends) or,
@@ -1876,7 +1910,7 @@ void PlaceNotes(const std::vector<PageData>& pages, std::vector<Block>& blocks, 
     uint32_t maxNumber = 0;
     for (const Block& note : notes) maxNumber = std::max(maxNumber, note.number);
     std::vector<size_t> refBlock(size_t(maxNumber) + 1, SIZE_MAX);
-    uint64_t budget = kMaxNoteGlyphs;
+    uint64_t budget = std::max(kMaxNoteGlyphs, kPageNoteGlyphs * uint64_t(pages.size()));
     for (size_t i = 0; i < blocks.size() && budget > 0; ++i) {
         for (uint32_t l = blocks[i].first; l < blocks[i].first + blocks[i].count; ++l) {
             const BlockLine& bl = lines[l];
@@ -2523,14 +2557,11 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         constexpr uint32_t kNoRaw = UINT32_MAX;
         std::vector<uint32_t> rawOf(infos.size(), kNoRaw);
         for (size_t r = 0; r < raws.size(); ++r) rawOf[raws[r].first] = static_cast<uint32_t>(r);
-        uint64_t budget = kCardChecks;
+        DocumentBudget budget(kCardChecks, kCardPageChecks, pages.size(), kCardPageCap);
         // A look over t's page for the column below it takes the page's raw blocks from the budget:
         // false once the budget has run out (no column then).
         const auto takeLook = [&](const Info& t) {
-            const uint32_t from = rawFrom[t.page], to = rawFrom[t.page + 1];
-            if (to - from > budget) return false;
-            budget -= to - from;
-            return true;
+            return budget.Take(t.page, rawFrom[t.page + 1] - rawFrom[t.page]);
         };
         // What overColumn reads of each raw block's first line, packed, made at the first look: its
         // baseline, top, left edge (or its body's), direction, and whether it may be a column at all
@@ -2582,8 +2613,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             const Info& a = infos[b.first];
             if (!titleLike(static_cast<uint32_t>(r))) continue;
             const uint32_t from = infoFrom[a.page], to = infoFrom[a.page + 1];
-            if (to - from > budget) continue;
-            budget -= to - from;
+            if (!budget.Take(a.page, to - from)) continue;
             uint32_t titles = 1;
             looks.clear();
             if (takeLook(a)) looks.push_back(b.first);
@@ -3666,7 +3696,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
     int itemDepth = -1;
     std::vector<Block> notes;
     std::vector<BlockLine> noteLines;
-    uint64_t ruleBudget = kRuleChecks;
+    DocumentBudget ruleBudget(kRuleChecks, kRulePageChecks, pages.size(), kRulePageCap);
     uint8_t alert = 0;  // the alert whose title was the last block
     // Per block in `blocks`: the info of its last line (UINT32_MAX for a comment), and whether it
     // is a float (a caption, a table, an image) that a paragraph may run on around.

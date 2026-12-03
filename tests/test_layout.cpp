@@ -580,6 +580,46 @@ void TestFootnotes() {
     md = Run(late);
     Show("footnotes: late page", md);
     RAYOPDF_CHECK(Contains(md, "source.[^") && Contains(md, ": Roe, Late Notes, 2022."), 1949);
+    // The references a document collects grow with its pages: 70 pages of over 300 raised numbers
+    // each that answer no note (more than 2^14 in all) leave the last page's reference its note.
+    std::vector<PageData> many;
+    for (uint32_t p = 1; p <= 71; ++p) many.push_back(NewPage(p));
+    for (uint32_t p = 0; p < 70; ++p)
+        for (int line = 0; line < 24; ++line) {
+            const float y = 740 - 20.0f * line;
+            x = 72;
+            for (int j = 0; j < 14; ++j) {
+                x = AddText(many[p], j ? " area m" : "Room " + std::to_string(p * 24 + line) + " has m", x, y, 10, 0,
+                            0.3f);
+                x = AddText(many[p], "2", x, y + 4, 6, 0, 0.3f);
+            }
+        }
+    x = AddText(many[70], "A late claim needs a source.", 72, 500, 10);
+    AddText(many[70], "2", x, 504, 6);
+    x = AddText(many[70], "2", 72, 104, 5);
+    AddText(many[70], "Roe, Late Notes, 2022.", x, 100, 8);
+    md = Run(many);
+    Show("footnotes: many pages of references", md);
+    RAYOPDF_CHECK(Contains(md, "source.[^") && Contains(md, ": Roe, Late Notes, 2022."), 2405);
+    // One page of more than 2^14 raised numbers in 3-point type takes no more than its share:
+    // the next page's footnote is still linked.
+    std::vector<PageData> dense{NewPage(1), NewPage(2)};
+    for (int line = 0; line < 137; ++line) {
+        const float y = 770 - 5.0f * line;
+        x = 72;
+        for (int j = 0; j < 120; ++j) {
+            x = AddText(dense[0], j ? " m" : "m", x, y, 3);
+            x = AddText(dense[0], "2", x, y + 1.2f, 1.8f);
+        }
+    }
+    x = AddText(dense[1], "A claim on the next page needs a source.", 72, 700, 10);
+    AddText(dense[1], "1", x, 704, 6);
+    AddText(dense[1], "The body of the second page goes on for one more line.", 72, 680, 10);
+    x = AddText(dense[1], "1", 72, 104, 5);
+    AddText(dense[1], "Smith, Collected Essays, 2020.", x, 100, 8);
+    md = Run(dense);
+    Show("footnotes: a dense page", md);
+    RAYOPDF_CHECK(Contains(md, "source.[^") && Contains(md, ": Smith, Collected Essays, 2020."), 2406);
 }
 
 // Footnotes set in other ways. A raised mark in a ruled table's cell answers a note at the page
