@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Core tests of the C ABI of include/rayopdf/rayopdf_c.h (src/api/c/, codes 1955-1962 and
-// 1965).
+// 1965-1969).
 #include "check.h"
 #include "pdf_builder.h"
 #include "test_files.h"
 #include "rayopdf/rayopdf_c.h"
 
+#include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string>
+#include <vector>
 
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -127,6 +130,51 @@ void TestWindowsImageLinks() {
 #endif
 }
 
+// Removes the empty folder at `path`.
+void RemoveFolder(const std::string& path) {
+#ifdef _WIN32
+    std::wstring wide;
+    if (TestFiles::Widen(path, wide)) RemoveDirectoryW(wide.c_str());
+#else
+    rmdir(path.c_str());
+#endif
+}
+
+// The Markdown of the picture page converted with `args`, its status in `status`.
+std::string ConvertPicture(std::initializer_list<std::string> flags, int& status) {
+    const std::string pdf = Test::PicturePage("Text above a picture");
+    std::vector<const char*> args;
+    for (const std::string& flag : flags) args.push_back(flag.c_str());
+    rayopdf_output out;
+    status = rayopdf_convert(pdf.data(), pdf.size(), args.data(), args.size(), &out);
+    std::string text(out.text, out.text_size);
+    if (status != 0) text = out.error;
+    rayopdf_output_free(&out);
+    return text;
+}
+
+void TestImageLinks() {
+    // --image-links=PREFIX: the files still go to --images=DIR, linked as PREFIX/NAME.
+    std::string folder;
+    RAYOPDF_CHECK(TestFiles::MakeTemporaryDirectory("rayopdf-capi-", folder), 1967);
+    int status = -1;
+    std::string text = ConvertPicture({"--images=" + folder, "--image-links=media"}, status);
+    std::FILE* file = std::fopen((folder + "/p1-1.png").c_str(), "rb");
+    RAYOPDF_CHECK(status == 0 && text.find("![](media/p1-1.png)") != std::string::npos && file != nullptr, 1967);
+    std::fclose(file);
+    TestFiles::RemoveFile(folder + "/p1-1.png");
+    // An empty PREFIX links the name alone; the last --image-links counts.
+    text = ConvertPicture({"--images=" + folder, "--image-links=media", "--image-links="}, status);
+    RAYOPDF_CHECK(status == 0 && text.find("![](p1-1.png)") != std::string::npos, 1968);
+    TestFiles::RemoveFile(folder + "/p1-1.png");
+    RemoveFolder(folder);
+    // Without an image folder there is nothing to link.
+    text = ConvertPicture({"--image-links=media"}, status);
+    RAYOPDF_CHECK(status == 2 && text == "--image-links needs --images=DIR", 1969);
+    text = ConvertPicture({"--images=none", "--image-links=media"}, status);
+    RAYOPDF_CHECK(status == 2 && text == "--image-links needs --images=DIR", 1969);
+}
+
 } // namespace
 
 int main() {
@@ -138,5 +186,6 @@ int main() {
     TestUnwritableImages();
     TestNullArguments();
     TestWindowsImageLinks();
+    TestImageLinks();
     return 0;
 }

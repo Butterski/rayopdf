@@ -48,7 +48,8 @@ latex = rayopdf.convert("paper.pdf", math="latex", pages="1-3").text
 | `format` | `"markdown"` | `"markdown"`, `"json"`, `"chunks"`, `"inspect"`, `"text"`, `"html"` |
 | `pages` | all | `3`, `"2-5"`, `"-4"`, or a tuple `(2, None)` |
 | `password` | `None` | the user or owner password |
-| `images` | `None` (no images) | a folder: image files are written there and linked as `FOLDER/NAME` |
+| `images` | `None` (no images) | `True`: the image files in memory, in `Result.images`; a folder: image files are written there and linked as `FOLDER/NAME`; `None` or `False`: none |
+| `image_links` | `None` | with `images`, the prefix the links take: `IMAGE_LINKS/NAME` (`""`: `NAME`); with `images=True` the default is `images` |
 | `math` | `"unicode"` | `"unicode"`, `"latex"` |
 | `page_markers`, `front_matter`, `plain` | `False` | `True` turns them on |
 | `furniture` | `"drop"` | `"drop"`, `"keep"` |
@@ -77,6 +78,7 @@ The result has:
 | `data` | The parsed JSON object for `format="json"`, the list of chunks for `format="chunks"`, else `None`. |
 | `report` | The counters of `--report`, as a dict ([report record](formats.md#the-report-record)). |
 | `pages` | The pages converted. |
+| `images` | With `images=True`, the image files' bytes by their link target (`images/p1-1.png`), sorted: a key is the Markdown's and HTML's link and the JSON's `file`; else empty. (The npm package's `images` Map is keyed by file name instead.) |
 
 `rayopdf.version()` returns the library's version. A call releases the GIL while it converts,
 so several threads can convert at once.
@@ -149,3 +151,21 @@ or converted is skipped with a warning; an invalid option raises `UsageError`. O
 arguments are `convert`'s options; `to_dict` and `from_dict` save and load them with a pipeline.
 Importing the component without `haystack-ai` installed raises an `ImportError` that names the
 package.
+
+## Describing images
+
+The three loaders take `describe_image=`, a callable `describe_image(target, data)` given each
+image's link target and bytes (PNG, JPEG or JPEG 2000). The images are then converted in memory
+(`images=True`; a folder or `images=False` raises `ValueError`), and each image link's text is
+the callable's string, escaped for where the link stands (Markdown, an HTML table, an HTML
+`alt`), with control characters as spaces; `None` keeps the converter's text. The callable runs
+once an image, in the order the links come; a chunk's `overlap` counts the new text. Only
+outputs with image links take it: Markdown, HTML and chunks (Haystack's `format="text"` raises
+`ValueError`). Haystack's `to_dict` saves the callable by its import name.
+
+```python
+def caption(target: str, data: bytes) -> str:
+    return my_model.describe(data)  # your own captioning model
+
+docs = RayoPdfLoader("paper.pdf", describe_image=caption).load()
+```

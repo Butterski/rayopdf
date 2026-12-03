@@ -6,6 +6,7 @@
     converter = RayoPdfToDocument()                           # one Document a PDF, its Markdown
     documents = converter.run(sources=["paper.pdf"])["documents"]
     chunked = RayoPdfToDocument(format="chunks", chunk_chars=2000)  # one Document a chunk
+    described = RayoPdfToDocument(describe_image=caption)     # caption(target, png) -> str
 
 Needs haystack-ai (`pip install haystack-ai`, or `pip install rayopdf[haystack]`).
 """
@@ -16,15 +17,17 @@ Needs haystack-ai (`pip install haystack-ai`, or `pip install rayopdf[haystack]`
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 
 try:
     from haystack import Document, component, default_from_dict, default_to_dict
     from haystack.dataclasses import ByteStream
+    from haystack.utils import deserialize_callable, serialize_callable
 except ImportError as error:
     raise ImportError("rayopdf.integrations.haystack needs haystack-ai: pip install haystack-ai") from error
 
 from rayopdf import RayoPdfError, UsageError, convert
+from rayopdf.integrations._images import check_format, describe, image_options
 
 __all__ = ["RayoPdfToDocument"]
 
@@ -41,22 +44,35 @@ class RayoPdfToDocument:
     or with `format="chunks"` one a chunk, with the meta chunk, pages [first, last], heading_path
     and, with chunk_overlap, overlap. Each Document's meta also holds the source's ByteStream meta,
     `file_path` for a path, and the `meta` given to run. A source that cannot be read or converted
-    is skipped with a warning (an invalid option raises UsageError). Other keyword arguments are
-    rayopdf.convert's options (chunk_chars, chunk_overlap, chunk_by, pages, password, math, plain,
-    ...)."""
+    is skipped with a warning (an invalid option raises UsageError). With `describe_image(target,
+    data)` (format markdown, html or chunks), the images are converted in memory and each image
+    link's text is what the callable returns for the image (None keeps it); its errors propagate.
+    Other keyword arguments are rayopdf.convert's options (chunk_chars, chunk_overlap, chunk_by,
+    pages, password, math, plain, ...)."""
 
-    def __init__(self, format: str = "markdown", **options: Any) -> None:
+    def __init__(self, format: str = "markdown", *,
+                 describe_image: Optional[Callable[[str, bytes], Optional[str]]] = None, **options: Any) -> None:
         if format not in _WHOLE_FORMATS and format != "chunks":
             raise ValueError(f"format takes markdown, text, html or chunks: {format!r}")
+        if describe_image is not None:
+            check_format(format)
         self.format = format
+        self.describe_image = describe_image
         self.options = options
+        self._convert_options = image_options(options, describe_image)
 
     def to_dict(self) -> Dict[str, Any]:
-        return default_to_dict(self, format=self.format, **self.options)
+        if self.describe_image is None:
+            return default_to_dict(self, format=self.format, **self.options)
+        return default_to_dict(self, format=self.format, describe_image=serialize_callable(self.describe_image),
+                               **self.options)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "RayoPdfToDocument":
-        return default_from_dict(cls, data)
+        parameters = dict(data.get("init_parameters", {}))  # the caller's dict stays as it is
+        if parameters.get("describe_image") is not None:
+            parameters["describe_image"] = deserialize_callable(parameters["describe_image"])
+        return default_from_dict(cls, {**data, "init_parameters": parameters})
 
     @component.output_types(documents=List[Document])
     def run(self, sources: List[Union[str, Path, ByteStream]],
@@ -78,13 +94,15 @@ class RayoPdfToDocument:
                 base = {"file_path": pdf}
             base.update(extra)
             try:
-                result = convert(pdf, format=self.format, **self.options)
+                result = convert(pdf, format=self.format, **self._convert_options)
             except UsageError:
                 raise  # the component's options, not the source
             except RayoPdfError as error:
                 logger.warning("rayopdf could not convert %s, skipping it: %s", base.get("file_path", "a source"),
                                error)
                 continue
+            if self.describe_image is not None:
+                describe(result, self.format, self.describe_image)  # its errors are not the source's
             if self.format != "chunks":
                 documents.append(Document(content=result.text, meta={**base, "pages": result.pages}))
                 continue

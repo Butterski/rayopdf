@@ -146,6 +146,179 @@ class ByteStream:
     meta: Dict[str, Any] = dataclasses.field(default_factory=dict)
     mime_type: Optional[str] = None
 '''
+HAYSTACK_UTILS_STUB = '''
+import importlib
+
+
+def serialize_callable(function):
+    return f"{function.__module__}.{function.__name__}"
+
+
+def deserialize_callable(name):
+    module, _, attribute = name.rpartition(".")
+    return getattr(importlib.import_module(module), attribute)
+'''
+# Stand-ins for the parts of langchain-core and llama-index-core the loaders use.
+LANGCHAIN_STUBS = {
+    "langchain_core/__init__.py": "",
+    "langchain_core/document_loaders/__init__.py": '''
+class BaseLoader:
+    def load(self):
+        return list(self.lazy_load())
+''',
+    "langchain_core/documents/__init__.py": '''
+class Document:
+    def __init__(self, page_content, metadata=None):
+        self.page_content = page_content
+        self.metadata = metadata or {}
+''',
+    "llama_index/__init__.py": "",
+    "llama_index/core/__init__.py": "",
+    "llama_index/core/readers/__init__.py": "",
+    "llama_index/core/readers/base.py": '''
+class BaseReader:
+    pass
+''',
+    "llama_index/core/schema.py": '''
+class Document:
+    def __init__(self, text, metadata=None):
+        self.text = text
+        self.metadata = metadata or {}
+''',
+}
+
+# The targets the describer was asked for.
+DESCRIBED: list[str] = []
+
+
+def describe_picture(target: str, data: bytes) -> str:
+    """A describer whose text needs every escape (module level: Haystack serializes it by name)."""
+    DESCRIBED.append(target)
+    return f'A [chart] *of* <{target}> & "more" | x\ny' if data[:8] == b"\x89PNG\r\n\x1a\n" else "not a PNG"
+
+
+PLAIN_LINK = "![](images/p1-1.png)"
+DESCRIBED_LINK = '![A \\[chart\\] \\*of\\* \\<images/p1-1.png> \\& "more" \\| x y](images/p1-1.png)'
+PLAIN_IMG = '<img src="images/p1-1.png" alt="">'
+DESCRIBED_IMG = '<img src="images/p1-1.png" alt="A [chart] *of* &lt;images/p1-1.png&gt; &amp; &quot;more&quot; | x y">'
+
+
+def check_images(work: Path, picture_path: Path, check) -> None:
+    """images=True: the files in memory, keyed by their link targets, the temporary folder gone;
+    image_links as the links' prefix, with a folder too, and refused alone."""
+    import rayopdf
+    scratch = work / "scratch"
+    scratch.mkdir()
+    tempfile.tempdir = str(scratch)
+    try:
+        result = rayopdf.convert(picture_path, images=True)
+        check(list(result.images) == ["images/p1-1.png"] and
+              result.images["images/p1-1.png"][:8] == b"\x89PNG\r\n\x1a\n" and PLAIN_LINK in result.text,
+              f"images=True: one PNG keyed images/p1-1.png: {list(result.images)} {result.text!r}")
+        check(not any(scratch.iterdir()), "images=True: the temporary folder is gone after success")
+        try:
+            rayopdf.convert(b"not a pdf", images=True)
+            check(False, "images=True of b'not a pdf' raises CorruptError")
+        except rayopdf.CorruptError:
+            pass
+        check(not any(scratch.iterdir()), "images=True: the temporary folder is gone after CorruptError")
+    finally:
+        tempfile.tempdir = None
+    result = rayopdf.convert(picture_path, images=True, image_links="media")
+    check(list(result.images) == ["media/p1-1.png"] and "![](media/p1-1.png)" in result.text,
+          f"image_links='media': {list(result.images)}")
+    result = rayopdf.convert(picture_path, images=True, image_links="")
+    check(list(result.images) == ["p1-1.png"] and "![](p1-1.png)" in result.text, f"image_links='': {list(result.images)}")
+    result = rayopdf.convert(picture_path, images=True, format="json")
+    files = [block.get("file") for block in result.data["blocks"] if block["type"] == "image"]
+    check(files == ["images/p1-1.png"] and files[0] in result.images, f"the JSON file is a key: {files}")
+    folder = work / "image-folder"
+    result = rayopdf.convert(picture_path, images=folder, image_links="media")
+    check("![](media/p1-1.png)" in result.text and (folder / "p1-1.png").is_file() and result.images == {},
+          f"a folder with image_links: {result.text!r}")
+    try:
+        rayopdf.convert(picture_path, image_links="media")
+        check(False, "image_links without images raises UsageError")
+    except rayopdf.UsageError as error:
+        check(error.status == 2 and "--image-links" in error.message, f"image_links alone: {error}")
+
+
+def check_describers(work: Path, picture_path: Path, check) -> None:
+    """describe_image in the three loaders: the escaped descriptions in Markdown, HTML and chunks,
+    the describer called once a conversion, None keeping the link, the refused options, Haystack's
+    to_dict/from_dict, and a chunk's overlap counted again."""
+    for name, text in LANGCHAIN_STUBS.items():
+        (work / name).parent.mkdir(parents=True, exist_ok=True)
+        (work / name).write_text(text, encoding="utf-8")
+    importlib.invalidate_caches()
+    import rayopdf
+    from rayopdf.integrations._images import describe
+    from rayopdf.integrations.haystack import RayoPdfToDocument
+    from rayopdf.integrations.langchain import RayoPdfLoader
+    from rayopdf.integrations.llama_index import RayoPdfReader
+
+    plain = rayopdf.convert(picture_path, images=True).text
+    html = rayopdf.convert(picture_path, images=True, format="html").text
+    chunks = [c["markdown"] for c in rayopdf.convert(picture_path, images=True, format="chunks").data]
+    check(PLAIN_LINK in plain and PLAIN_IMG in html and any(PLAIN_LINK in c for c in chunks),
+          f"the undescribed links: {plain!r} {html[-300:]!r}")
+    markdown = plain.replace(PLAIN_LINK, DESCRIBED_LINK)
+    html = html.replace(PLAIN_IMG, DESCRIBED_IMG)
+    chunks = [c.replace(PLAIN_LINK, DESCRIBED_LINK) for c in chunks]
+
+    def described(what: str, got, expected) -> None:
+        check(got == expected and DESCRIBED == ["images/p1-1.png"], f"{what}: {got!r} {DESCRIBED}")
+        DESCRIBED.clear()
+
+    DESCRIBED.clear()
+    loader = RayoPdfLoader(picture_path, mode="single", describe_image=describe_picture)
+    described("langchain single", [d.page_content for d in loader.load()], [markdown])
+    loader = RayoPdfLoader(picture_path, describe_image=describe_picture)
+    described("langchain chunks", [d.page_content for d in loader.load()], chunks)
+    reader = RayoPdfReader(describe_image=describe_picture)
+    described("llama_index chunks", [d.text for d in reader.load_data(picture_path)], chunks)
+    for format, expected in (("markdown", [markdown]), ("html", [html]), ("chunks", chunks)):
+        converter = RayoPdfToDocument(format=format, describe_image=describe_picture)
+        described(f"haystack {format}", [d.content for d in converter.run(sources=[picture_path])["documents"]],
+                  expected)
+    loader = RayoPdfLoader(picture_path, mode="single", describe_image=lambda target, data: None)
+    check(PLAIN_LINK in loader.load()[0].page_content, "a describer's None keeps the link")
+    try:
+        RayoPdfLoader(picture_path, mode="single", describe_image=lambda target, data: 5).load()
+        check(False, "a describer returning an int raises TypeError")
+    except TypeError:
+        pass
+    for what, make in (("a folder", lambda: RayoPdfLoader(picture_path, describe_image=describe_picture,
+                                                          images=str(work))),
+                       ("images=False", lambda: RayoPdfReader(describe_image=describe_picture, images=False)),
+                       ("format=text", lambda: RayoPdfToDocument(format="text", describe_image=describe_picture)),
+                       ("format json", lambda: describe(rayopdf.convert(picture_path, images=True, format="json"),
+                                                        "json", describe_picture))):
+        try:
+            make()
+            check(False, f"describe_image with {what} raises ValueError")
+        except ValueError:
+            pass
+    DESCRIBED.clear()
+
+    # Haystack: the describer serialized by name and read back.
+    data = RayoPdfToDocument(describe_image=describe_picture, pages=1).to_dict()
+    again = RayoPdfToDocument.from_dict(data)
+    check(data["init_parameters"] == {"format": "markdown", "describe_image": "__main__.describe_picture", "pages": 1}
+          and again.describe_image is describe_picture and again.options == {"pages": 1},
+          f"haystack: to_dict and from_dict with describe_image: {data}")
+    described("haystack from_dict", [d.content for d in again.run(sources=[picture_path])["documents"]], [markdown])
+
+    # A chunk that begins with the end of the one before counts the new text in its overlap.
+    two_pages = work / "two-pages.pdf"
+    two_pages.write_bytes(make_pdf("First page of the report", "Second page of the report", image=True))
+    documents = RayoPdfLoader(two_pages, chunk_by="page", chunk_overlap=100, describe_image=describe_picture).load()
+    overlap = documents[-1].metadata.get("overlap", 0) if len(documents) == 2 else 0
+    head = documents[-1].page_content.encode("utf-8")[:overlap].decode("utf-8") if overlap else ""
+    check(DESCRIBED_LINK in head and documents[0].page_content.rstrip().endswith(head.rstrip()) and
+          documents[-1].page_content[len(head):].lstrip().startswith("Second page"),
+          f"chunk overlap counted again: {[(d.page_content, d.metadata) for d in documents]}")
+    DESCRIBED.clear()
 
 
 def check_haystack(work: Path, pdf_path: Path, check) -> None:
@@ -154,6 +327,8 @@ def check_haystack(work: Path, pdf_path: Path, check) -> None:
     (work / "haystack" / "dataclasses").mkdir(parents=True)
     (work / "haystack" / "__init__.py").write_text(HAYSTACK_STUB, encoding="utf-8")
     (work / "haystack" / "dataclasses" / "__init__.py").write_text(HAYSTACK_DATACLASSES_STUB, encoding="utf-8")
+    (work / "haystack" / "utils").mkdir()
+    (work / "haystack" / "utils" / "__init__.py").write_text(HAYSTACK_UTILS_STUB, encoding="utf-8")
     importlib.invalidate_caches()
     from haystack.dataclasses import ByteStream
     from rayopdf import UsageError
@@ -311,7 +486,9 @@ def main() -> int:
                 __import__(module)
             except ImportError as error:
                 check("pip install" in str(error), f"{module} names what to install: {error}")
+        check_images(Path(work), picture_path, check)
         check_haystack(Path(work), pdf_path, check)
+        check_describers(Path(work), picture_path, check)
     if failures:
         print(f"{len(failures)} check(s) failed", file=sys.stderr)
         return 1

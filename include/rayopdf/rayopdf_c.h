@@ -48,9 +48,11 @@ typedef struct rayopdf_output {
 // --furniture=..., --plain, --tables=..., --quotes=..., --small-caps=..., --figure-text=...,
 // --no-exact, --annotations=..., --no-annotations,
 // --no-structure, --ocr=..., --ocr-addon=PATH), --workers=N (1-64 page threads, default 1; always
-// 1 in the WebAssembly module) and --images=DIR (image files written to DIR and linked as
-// DIR/NAME; default and --images=none: no images). Without --ocr the add-on is used where the
-// text layer fails, when it is installed. An unknown flag gives status 2 and "unknown option: X".
+// 1 in the WebAssembly module), --images=DIR (image files written to DIR and linked as
+// DIR/NAME; default and --images=none: no images) and --image-links=PREFIX (the files of
+// --images=DIR linked as PREFIX/NAME instead, as NAME for an empty PREFIX; status 2 without
+// --images=DIR; the last one given counts). Without --ocr the add-on is used where the text
+// layer fails, when it is installed. An unknown flag gives status 2 and "unknown option: X".
 // Fills `out` (overwritten, never read) and returns its status.
 RAYOPDF_API int rayopdf_convert(const void* pdf, size_t pdf_size, const char* const* args, size_t arg_count,
                                 rayopdf_output* out);

@@ -45,6 +45,8 @@ int Finish(rayopdf_output* out, int status, int pages, std::string_view text, st
 bool ParseArgs(const char* const* args, size_t count, Layout::ConvertOptions& options, std::string& password,
                std::string& error) {
     Api::DocumentOptions document;
+    std::string links;  // --image-links=PREFIX, the last one given
+    bool linksGiven = false;
     for (size_t i = 0; i < count; ++i) {
         if (args[i] == nullptr) {
             error = "argument " + std::to_string(i) + " is null";
@@ -60,6 +62,11 @@ bool ParseArgs(const char* const* args, size_t count, Layout::ConvertOptions& op
             document.convert.pageWorkers = static_cast<unsigned>(workers);
             continue;
         }
+        if (arg.substr(0, 14) == "--image-links=") {
+            links = std::string(arg.substr(14));
+            linksGiven = true;
+            continue;
+        }
         switch (Api::ParseDocumentFlag(arg, document, error)) {
             case Api::FlagStatus::Taken: break;
             case Api::FlagStatus::Invalid: return false;
@@ -73,14 +80,19 @@ bool ParseArgs(const char* const* args, size_t count, Layout::ConvertOptions& op
     password = document.password;
     options.imageDirectory.clear();
     options.imageLinkPrefix.clear();
-    if (document.imagesGiven && document.images != "none") {
+    const bool images = document.imagesGiven && document.images != "none";
+    if (linksGiven && !images) {
+        error = "--image-links needs --images=DIR";
+        return false;
+    }
+    if (images) {
         options.imageDirectory = document.images;
-        options.imageLinkPrefix = document.images;
+        options.imageLinkPrefix = linksGiven ? links : document.images;
 #ifdef _WIN32
         // A link is a URL path: Windows' separators become '/'.
-        std::replace(options.imageLinkPrefix.begin(), options.imageLinkPrefix.end(), '\\', '/');
+        if (!linksGiven) std::replace(options.imageLinkPrefix.begin(), options.imageLinkPrefix.end(), '\\', '/');
 #endif
-        if (options.imageLinkPrefix.back() != '/') options.imageLinkPrefix += '/';
+        if (!options.imageLinkPrefix.empty() && options.imageLinkPrefix.back() != '/') options.imageLinkPrefix += '/';
     }
     return true;
 }
