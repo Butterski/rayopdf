@@ -694,6 +694,18 @@ def main() -> int:
         c.check("report of a failure", r.returncode == 3 and report.get("status") == "error" and
                 report.get("code") == 3 and "missing.pdf" in report.get("error", ""), repr(r.stdout))
         c.check("workers with inspect", c.run("--inspect", hello, "--workers=2").returncode == 2)
+        c.check("conversion flag with inspect", c.run("--inspect", hello, "--pages=2").returncode == 2)
+        c.check("report with inspect", c.run("--inspect", hello, "--report").returncode == 2)
+        c.check("password with inspect", c.run("--inspect", hello, "--password=x").returncode == 0)
+        if os.name == "posix" and args.emulator is None:
+            folder = os.open(work, os.O_RDONLY)  # write(2) to a directory fails
+            try:
+                r = subprocess.run([*c.command, "--inspect", hello], stdout=folder, stderr=subprocess.PIPE,
+                                   timeout=300)
+            finally:
+                os.close(folder)
+            c.check("inspect into an unwritable standard output", r.returncode == 12 and
+                    b"cannot write standard output" in r.stderr, f"{r.returncode} {r.stderr!r}")
         c.check("convert with 0 workers", c.run("--convert", hello, out, "--workers=0").returncode == 2)
         check_page_workers(c, work)
         c.check("recursive without a batch", c.run("--convert", hello, out, "--recursive").returncode == 2)

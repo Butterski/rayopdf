@@ -383,9 +383,12 @@ int Inspect(const std::string& input, std::string_view password) {
     }
     AppendField(json, "broken_objects", static_cast<uint64_t>(report.brokenObjects));
     json += "}\n";
-    // One unchecked write(2): stdio's first write to stdout would also fstat it and allocate its
-    // buffer, which a fresh process pays for (--inspect is timed fresh-process).
-    File::WriteAll("-", json);
+    // One write(2): stdio's first write to stdout would also fstat it and allocate its buffer,
+    // which a fresh process pays for (--inspect is timed fresh-process).
+    if (!File::WriteAll("-", json)) {
+        PrintError("cannot write standard output");
+        return kExitUnwritable;
+    }
     return kExitOk;
 }
 
@@ -983,6 +986,7 @@ int main(int argc, char** argv) {
     std::string benchCount;
     BatchOptions batch;
     bool report = false;
+    bool documentFlags = false;  // a flag of the conversion other than --password=
     bool json = false;
     const char* kModes = "only one of --convert, --batch, --serve, --inspect, --bench and --features";
 
@@ -1061,7 +1065,7 @@ int main(int argc, char** argv) {
             batch.skipUnchanged = true;
         } else {
             switch (ParseDocumentFlag(arg, document, error)) {
-                case FlagStatus::Taken: break;
+                case FlagStatus::Taken: documentFlags |= !StartsWith(arg, "--password="); break;
                 case FlagStatus::Invalid: return Usage(error.c_str());
                 case FlagStatus::Unknown: return Usage("unknown argument: ", arg);
             }
@@ -1071,7 +1075,9 @@ int main(int argc, char** argv) {
     if (mode != Mode::Batch && (batch.recursive || batch.skipUnchanged || batch.reportPath != "-")) {
         return Usage("--recursive, --skip-unchanged and --report=FILE apply to --batch");
     }
-    if (mode == Mode::Inspect && batch.workersGiven) return Usage("--workers does not apply to --inspect");
+    if (mode == Mode::Inspect && (documentFlags || batch.workersGiven || report)) {
+        return Usage("--inspect takes --password only");
+    }
     // --convert: the pages of a document at once; --bench too when asked (layout/convert.h).
     if (mode == Mode::Convert) document.convert.pageWorkers = batch.workersGiven ? batch.workers : 0;
     if (mode == Mode::Bench && batch.workersGiven) document.convert.pageWorkers = batch.workers;
