@@ -19,6 +19,10 @@ struct State {
     uint8_t fillComponents = 1, strokeComponents = 1;
     bool fillSeparation = false, strokeSeparation = false;  // one tint: 0 paper, 1 full ink
     double lineWidth = 1;
+    // The figure modes only.
+    uint8_t fillRgb[3] = {0, 0, 0}, strokeRgb[3] = {0, 0, 0};
+    uint8_t fillAlpha = 255, strokeAlpha = 255;  // /ca and /CA as opacities
+    int32_t clip[4] = {0, 0, 0, 0};              // canvas pixels x0, y0, x1, y1 (exclusive)
 };
 
 uint8_t Luminance(double r, double g, double b) {
@@ -40,12 +44,38 @@ uint8_t ColourOf(const double* v, int n, int components, bool separation) {
     return 0;
 }
 
+// The same colour as red, green and blue bytes.
+void RgbOf(const double* v, int n, int components, bool separation, uint8_t out[3]) {
+    const auto unit = [](double x) { return x < 0 ? 0.0 : x > 1 ? 1.0 : x; };
+    const auto byte = [](double x) { return static_cast<uint8_t>(x * 255 + 0.5); };
+    double r = 0, g = 0, b = 0;
+    if (separation && n >= 1) {
+        r = g = b = 1 - unit(v[0]);
+    } else if (components == 3 && n >= 3) {
+        r = unit(v[0]), g = unit(v[1]), b = unit(v[2]);
+    } else if (components == 4 && n >= 4) {
+        const double k = unit(v[3]);
+        r = (1 - unit(v[0])) * (1 - k), g = (1 - unit(v[1])) * (1 - k), b = (1 - unit(v[2])) * (1 - k);
+    } else if (n >= 1) {
+        r = g = b = unit(v[0]);
+    }
+    out[0] = byte(r), out[1] = byte(g), out[2] = byte(b);
+}
+
+uint8_t Opacity(double alpha) {
+    return static_cast<uint8_t>(alpha <= 0 ? 0 : alpha >= 1 ? 255 : alpha * 255 + 0.5);
+}
+
 class Painter {
 public:
-    Painter(const Document& doc, PaintMode mode, OcrCanvas& canvas, Raster::Rasterizer& raster, PaintStats& stats)
-        : doc_(doc), mode_(mode), canvas_(canvas), raster_(raster), stats_(stats) {
+    Painter(const Document& doc, PaintMode mode, OcrCanvas& canvas, Raster::Rasterizer& raster, PaintStats& stats,
+            ColourPlanes* colour)
+        : doc_(doc), mode_(mode), canvas_(canvas), raster_(raster), stats_(stats), colour_(colour),
+          figure_(mode == PaintMode::Figure || mode == PaintMode::FigureGlyph) {
         toPixels_ = Raster::Matrix{canvas.scale, 0, 0, -canvas.scale, -double(canvas.x0) * canvas.scale,
                                    double(canvas.y1) * canvas.scale};
+        gs_.clip[2] = static_cast<int32_t>(canvas.width);
+        gs_.clip[3] = static_cast<int32_t>(canvas.height);
     }
 
     void Run(std::string_view content, const PdfValue& resources, const Raster::Matrix& ctm, int depth) {
@@ -65,6 +95,7 @@ public:
         stack_.resize(base);
         gs_ = saved;
         path_.Clear();
+        clipPending_ = false;
     }
 
 private:
@@ -115,6 +146,10 @@ private:
             gs_.strokeComponents = static_cast<uint8_t>(components), gs_.strokeSeparation = separation;
             gs_.stroke = separation ? 255 : 0;
         }
+        if (figure_) {
+            uint8_t* rgb = fill ? gs_.fillRgb : gs_.strokeRgb;
+            rgb[0] = rgb[1] = rgb[2] = separation ? 255 : 0;
+        }
     }
 
     void SetColour(const std::vector<PdfValue>& operands, bool fill) {
@@ -125,14 +160,52 @@ private:
         const uint8_t value = fill ? ColourOf(v, n, gs_.fillComponents, gs_.fillSeparation)
                                    : ColourOf(v, n, gs_.strokeComponents, gs_.strokeSeparation);
         (fill ? gs_.fill : gs_.stroke) = n > 0 ? value : 128;  // a pattern: mid gray
+        if (figure_) {
+            uint8_t* rgb = fill ? gs_.fillRgb : gs_.strokeRgb;
+            if (n == 0) rgb[0] = rgb[1] = rgb[2] = 128;
+            else if (fill) RgbOf(v, n, gs_.fillComponents, gs_.fillSeparation, rgb);
+            else RgbOf(v, n, gs_.strokeComponents, gs_.strokeSeparation, rgb);
+        }
     }
 
     uint8_t Ink(bool fill) const { return mode_ == PaintMode::Glyph ? 0 : fill ? gs_.fill : gs_.stroke; }
 
+    // The figure modes: `path` filled once per plane, within the clip, at `alpha`.
+    void FillPlanes(const Raster::Path& path, Raster::FillRule rule, bool fill) {
+        const int32_t x0 = gs_.clip[0], y0 = gs_.clip[1], x1 = gs_.clip[2], y1 = gs_.clip[3];
+        const uint8_t alpha = fill ? gs_.fillAlpha : gs_.strokeAlpha;
+        if (x1 <= x0 || y1 <= y0 || alpha == 0) return;
+        const bool glyph = mode_ == PaintMode::FigureGlyph;
+        uint8_t ink[3] = {0, 0, 0};
+        if (!glyph && colour_) std::copy_n(fill ? gs_.fillRgb : gs_.strokeRgb, 3, ink);
+        else if (!glyph) ink[0] = ink[1] = ink[2] = Ink(fill);
+        if (colour_ && colour_->green.empty() && (ink[0] != ink[1] || ink[1] != ink[2])) {
+            colour_->green = canvas_.pixels;
+            colour_->blue = canvas_.pixels;
+        }
+        uint8_t* planes[3] = {reinterpret_cast<uint8_t*>(&canvas_.pixels[0]), nullptr, nullptr};
+        if (colour_ && !colour_->green.empty()) {
+            planes[1] = reinterpret_cast<uint8_t*>(&colour_->green[0]);
+            planes[2] = reinterpret_cast<uint8_t*>(&colour_->blue[0]);
+        }
+        const Raster::Matrix shift{1, 0, 0, 1, -double(x0), -double(y0)};
+        const size_t offset = size_t(y0) * canvas_.width + size_t(x0);
+        for (int k = 0; k < 3; ++k) {
+            if (!planes[k]) continue;
+            raster_.Fill(path, shift, rule, planes[k] + offset, uint32_t(x1 - x0), uint32_t(y1 - y0), ink[k], glyph,
+                         canvas_.width, alpha);
+            stats_.truncated = stats_.truncated || raster_.Overflowed();
+        }
+    }
+
     void Fill(Raster::FillRule rule) {
         if (path_.Empty()) return;
-        raster_.Fill(path_, Raster::Matrix(), rule, reinterpret_cast<uint8_t*>(&canvas_.pixels[0]), canvas_.width,
-                     canvas_.height, Ink(true), mode_ == PaintMode::Glyph);
+        if (figure_) {
+            FillPlanes(path_, rule, true);
+        } else {
+            raster_.Fill(path_, Raster::Matrix(), rule, reinterpret_cast<uint8_t*>(&canvas_.pixels[0]), canvas_.width,
+                         canvas_.height, Ink(true), mode_ == PaintMode::Glyph);
+        }
         stats_.fills++;
         stats_.truncated = stats_.truncated || raster_.Overflowed() || path_.Overflowed();
     }
@@ -165,17 +238,64 @@ private:
         // A stroke closes only the subpaths ended by h.
         Raster::Flatten(path_, Raster::Matrix(), Raster::kFlattenTolerance, -1.0, -1.0, canvas_.width + 1.0,
                         canvas_.height + 1.0, quads, false);
-        raster_.Fill(quads.out, Raster::Matrix(), Raster::FillRule::NonZero, reinterpret_cast<uint8_t*>(&canvas_.pixels[0]),
-                     canvas_.width, canvas_.height, Ink(false), mode_ == PaintMode::Glyph);
+        if (figure_) {
+            FillPlanes(quads.out, Raster::FillRule::NonZero, false);
+        } else {
+            raster_.Fill(quads.out, Raster::Matrix(), Raster::FillRule::NonZero,
+                         reinterpret_cast<uint8_t*>(&canvas_.pixels[0]), canvas_.width, canvas_.height, Ink(false),
+                         mode_ == PaintMode::Glyph);
+        }
         stats_.fills++;
         stats_.truncated = stats_.truncated || raster_.Overflowed() || quads.out.Overflowed();
+    }
+
+    // The path painted (or not): a pending clip (W, W*) narrows the clip to the path's bounds.
+    void EndPath() {
+        if (clipPending_) {
+            clipPending_ = false;
+            float x0, y0, x1, y1;
+            int32_t* clip = gs_.clip;
+            if (!path_.Bounds(x0, y0, x1, y1) || !(x0 <= x1 && y0 <= y1)) {
+                clip[2] = clip[0], clip[3] = clip[1];
+            } else {
+                const auto at = [](float v, int32_t low, int32_t high) {
+                    return v <= float(low) ? low : v >= float(high) ? high : static_cast<int32_t>(v);
+                };
+                clip[0] = std::max(clip[0], at(std::floor(x0), 0, int32_t(canvas_.width)));
+                clip[1] = std::max(clip[1], at(std::floor(y0), 0, int32_t(canvas_.height)));
+                clip[2] = std::min(clip[2], at(std::ceil(x1), 0, int32_t(canvas_.width)));
+                clip[3] = std::min(clip[3], at(std::ceil(y1), 0, int32_t(canvas_.height)));
+            }
+        }
+        path_.Clear();
+    }
+
+    // The figure modes' /ca, /CA and /LW of a named graphics state (as the interpreter reads them).
+    void ApplyExtGState(const PdfValue& resources, std::string_view name) {
+        const PdfValue* entry = doc_.Get(resources, "ExtGState").Find(name);
+        if (!entry) return;
+        const PdfValue& state = doc_.Resolve(*entry);
+        if (!state.IsDict()) return;
+        double value = 0;
+        if (doc_.Number(doc_.Get(state, "ca"), value) && std::isfinite(value)) gs_.fillAlpha = Opacity(value);
+        if (doc_.Number(doc_.Get(state, "CA"), value) && std::isfinite(value)) gs_.strokeAlpha = Opacity(value);
+        if (doc_.Number(doc_.Get(state, "LW"), value) && value >= 0 && std::isfinite(value)) gs_.lineWidth = value;
     }
 
     void DrawImage(const Image::GrayImage& gray) {
         if (gray.width == 0 || gray.height == 0) return;
         const float m[6] = {float(gs_.ctm.a), float(gs_.ctm.b), float(gs_.ctm.c),
                             float(gs_.ctm.d), float(gs_.ctm.e), float(gs_.ctm.f)};
-        DrawGray(canvas_, reinterpret_cast<const uint8_t*>(gray.pixels.data()), gray.width, gray.height, m);
+        const uint8_t* pixels = reinterpret_cast<const uint8_t*>(gray.pixels.data());
+        DrawGray(canvas_, pixels, gray.width, gray.height, m);
+        // In gray on the colour planes too.
+        if (figure_ && colour_ && !colour_->green.empty()) {
+            for (std::string* plane : {&colour_->green, &colour_->blue}) {
+                canvas_.pixels.swap(*plane);
+                DrawGray(canvas_, pixels, gray.width, gray.height, m);
+                canvas_.pixels.swap(*plane);
+            }
+        }
         stats_.images++;
     }
 
@@ -264,23 +384,26 @@ private:
             case 'f':
             case 'F':
                 Fill(Raster::FillRule::NonZero);
-                path_.Clear();
+                EndPath();
                 return;
             case 'B':
             case 'b':
                 if (op[0] == 'b') path_.Close();
                 Fill(Raster::FillRule::NonZero);
                 Stroke();
-                path_.Clear();
+                EndPath();
                 return;
             case 'S':
             case 's':
                 if (op[0] == 's') path_.Close();
                 Stroke();
-                path_.Clear();
+                EndPath();
                 return;
             case 'n':
-                path_.Clear();
+                EndPath();
+                return;
+            case 'W':
+                clipPending_ = figure_;
                 return;
             case 'w':
                 if (Numbers(operands, 1, n) && n[0] >= 0) gs_.lineWidth = n[0];
@@ -319,12 +442,16 @@ private:
             }
         } else if (op == "f*") {
             Fill(Raster::FillRule::EvenOdd);
-            path_.Clear();
+            EndPath();
         } else if (op == "B*" || op == "b*") {
             if (op[0] == 'b') path_.Close();
             Fill(Raster::FillRule::EvenOdd);
             Stroke();
-            path_.Clear();
+            EndPath();
+        } else if (op == "W*") {
+            clipPending_ = figure_;
+        } else if (op == "gs") {
+            if (figure_ && !operands.empty() && operands.back().IsName()) ApplyExtGState(resources, operands.back().Name());
         } else if (op == "rg" || op == "RG") {
             if (op[0] == 'r') gs_.fillComponents = 3, gs_.fillSeparation = false;
             else gs_.strokeComponents = 3, gs_.strokeSeparation = false;
@@ -360,6 +487,9 @@ private:
     OcrCanvas& canvas_;
     Raster::Rasterizer& raster_;
     PaintStats& stats_;
+    ColourPlanes* colour_;
+    bool figure_;
+    bool clipPending_ = false;
     Raster::Matrix toPixels_;
     State gs_;
     std::vector<State> stack_;
@@ -372,9 +502,9 @@ private:
 
 void PaintContent(const Document& document, std::string_view content, const PdfValue& resources,
                   const Raster::Matrix& ctm, PaintMode mode, OcrCanvas& canvas, Raster::Rasterizer& raster,
-                  PaintStats& stats) {
+                  PaintStats& stats, ColourPlanes* colour) {
     if (canvas.width == 0 || canvas.height == 0) return;
-    Painter painter(document, mode, canvas, raster, stats);
+    Painter painter(document, mode, canvas, raster, stats, colour);
     painter.Run(content, resources, ctm, 0);
 }
 

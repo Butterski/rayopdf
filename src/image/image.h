@@ -121,4 +121,10 @@ Status GrayInline(const Document& document, const PdfValue& dictionary, std::str
 // no row padding), compressed with RayoPDF's own deflate. False for an empty image.
 bool EncodePng(const uint8_t* pixels, uint32_t width, uint32_t height, int channels, std::string& out);
 
+// An 8-bit PNG of `channels` planes (1: gray, made at the fewest bits that hold it exactly; 3: red,
+// green and blue), each `width` x `height` bytes with no row padding, into `out` or the `sink`.
+// Corrupt for an empty image or another number of planes.
+Status EncodePlanes(const uint8_t* const planes[], int channels, uint32_t width, uint32_t height, Encoded& out,
+                    Sink* sink = nullptr);
+
 } // namespace RayoPdf::Image

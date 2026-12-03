@@ -396,6 +396,40 @@ void TestRasterizer() {
     std::string untouched(256, static_cast<char>(0xFF));
     raster.Fill(wild, Raster::Matrix(), Raster::FillRule::NonZero, reinterpret_cast<uint8_t*>(&untouched[0]), 16, 16);
     RAYOPDF_CHECK(!raster.Overflowed(), 1351);
+
+    // Rows `stride` apart: the square drawn into the 8 x 8 window at (4, 4) of a 16 x 16 canvas,
+    // its matrix shifted by the window's corner; nothing outside the window changes.
+    std::string strided(256, static_cast<char>(0xFF));
+    Raster::Path whole;
+    whole.AddRect(0, 0, 16, 16);
+    raster.Fill(whole, Raster::Matrix{1, 0, 0, 1, -4, -4}, Raster::FillRule::NonZero,
+                reinterpret_cast<uint8_t*>(&strided[4 * 16 + 4]), 8, 8, 0, true, 16);
+    int dark = 0;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+            const bool inside = x >= 4 && x < 12 && y >= 4 && y < 12;
+            const uint8_t v = static_cast<uint8_t>(strided[size_t(y) * 16 + x]);
+            RAYOPDF_CHECK(inside ? v == 0 : v == 255, 1368);
+            dark += v == 0;
+        }
+    RAYOPDF_CHECK(dark == 64, 1368);
+
+    // Opacity: black at 128 / 255 over white gives 127, over a mid gray half of it; 255 is the
+    // plain fill, 0 draws nothing.
+    std::string half(256, static_cast<char>(0xFF));
+    raster.Fill(whole, Raster::Matrix(), Raster::FillRule::NonZero, reinterpret_cast<uint8_t*>(&half[0]), 16, 16, 0,
+                false, 0, 128);
+    RAYOPDF_CHECK(static_cast<uint8_t>(half[5 * 16 + 5]) == 127, 1369);
+    half.assign(256, static_cast<char>(100));
+    raster.Fill(whole, Raster::Matrix(), Raster::FillRule::NonZero, reinterpret_cast<uint8_t*>(&half[0]), 16, 16, 200,
+                false, 0, 128);
+    RAYOPDF_CHECK(static_cast<uint8_t>(half[5 * 16 + 5]) == 150, 1369);
+    raster.Fill(whole, Raster::Matrix(), Raster::FillRule::NonZero, reinterpret_cast<uint8_t*>(&half[0]), 16, 16, 0,
+                false, 0, 0);
+    RAYOPDF_CHECK(static_cast<uint8_t>(half[5 * 16 + 5]) == 150, 1369);
+    raster.Fill(whole, Raster::Matrix(), Raster::FillRule::NonZero, reinterpret_cast<uint8_t*>(&half[0]), 16, 16, 7,
+                false, 0, 255);
+    RAYOPDF_CHECK(static_cast<uint8_t>(half[5 * 16 + 5]) == 7, 1369);
 }
 
 // The bounds of an outline, in its own units.

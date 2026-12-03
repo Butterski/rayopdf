@@ -2100,4 +2100,29 @@ Status GrayInline(const Document& document, const PdfValue& dictionary, std::str
     return Gray(src, maxSide, maxPixels, out);
 }
 
+Status EncodePlanes(const uint8_t* const planes[], int channels, uint32_t width, uint32_t height, Encoded& out,
+                    Sink* sink) {
+    out = Encoded();
+    if (width == 0 || height == 0 || (channels != 1 && channels != 3)) return Status::Corrupt;
+    out.width = width;
+    out.height = height;
+    PngDestination destination(out, sink);
+    if (channels == 1) return destination.Result(Png::EncodePixels(planes[0], width, height, 1, destination));
+    // Three planes interleaved a row at a time; the writer reads the row above, so two are kept.
+    struct Rows {
+        const uint8_t* const* planes;
+        uint32_t width;
+        std::string row[2];
+    } rows{planes, width, {std::string(size_t(width) * 3, '\0'), std::string(size_t(width) * 3, '\0')}};
+    const Png::RowSource interleave = [](void* context, uint32_t y) -> const uint8_t* {
+        Rows& r = *static_cast<Rows*>(context);
+        uint8_t* out = reinterpret_cast<uint8_t*>(&r.row[y & 1][0]);
+        const size_t at = size_t(y) * r.width;
+        const uint8_t *red = r.planes[0] + at, *green = r.planes[1] + at, *blue = r.planes[2] + at;
+        for (uint32_t x = 0; x < r.width; ++x, out += 3) out[0] = red[x], out[1] = green[x], out[2] = blue[x];
+        return reinterpret_cast<const uint8_t*>(r.row[y & 1].data());
+    };
+    return destination.Result(Png::EncodeRows(width, height, 3, interleave, &rows, destination));
+}
+
 } // namespace RayoPdf::Image

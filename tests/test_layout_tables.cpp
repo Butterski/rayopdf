@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Core tests of src/layout/tables: lattice, partially ruled and borderless tables on pages built
 // glyph by glyph, the false tables that must not appear (prose in two columns, lists), a table
-// between columns of text, and hostile rulings. Exit codes 550-599, 850-899, 1700-1749 and
-// 2300-2349.
+// between columns of text, and hostile rulings; and vector figures painted as images (the figure
+// paint modes of layout/ocr_paint.h). Exit codes 550-599, 850-899, 1700-1749, 2300-2349 and
+// 2850-2899.
 //
 // `test_layout_tables --dump FILE.pdf [PAGE]` prints the rulings and tables found on the pages of
 // a PDF (a development aid; RAYOPDF_DUMP_LATEX=1 prepares the glyphs as --math=latex does).
@@ -15,6 +16,7 @@
 #include "layout/interpreter.h"
 #include "layout/lines.h"
 #include "layout/math.h"
+#include "layout/ocr_paint.h"
 #include "layout/page.h"
 #include "layout/pipeline.h"
 #include "layout/reading_order.h"
@@ -3575,6 +3577,63 @@ void TestRoomLabelsOverColumnPairs() {
     RAYOPDF_CHECK(report.tables == 1 && Contains(md, "Room 205") && Contains(md, "Room 103") && !Contains(md, "| 205 |"), 2341);
 }
 
+// `content` painted in PaintMode::Figure onto a 100 x 100 canvas over the page's corner (0, 0) to
+// (100, 100) at one pixel a point; the page's resources hold the graphics state /Half (/ca 0.5).
+struct FigurePaint {
+    OcrCanvas canvas;
+    ColourPlanes colour;
+    // The red (or gray), green and blue values at the point (x, y) of the page; the green and blue
+    // are the red one while the planes are empty.
+    int At(int plane, float x, float y) const {
+        const size_t at = size_t(100 - y) * 100 + size_t(x);
+        const std::string& p = plane == 0 || colour.green.empty() ? canvas.pixels : plane == 1 ? colour.green : colour.blue;
+        return static_cast<uint8_t>(p[at]);
+    }
+};
+
+FigurePaint PaintFigureContent(const std::string& content) {
+    Test::PdfBuilder b;
+    const int catalog = b.Reserve();
+    const int pages = b.Reserve();
+    const int stream = b.AddFlateStream("", content);
+    const int pageObject = b.Add("<< /Type /Page /Parent " + std::to_string(pages) +
+                                 " 0 R /MediaBox [0 0 612 792] /Resources << /ExtGState << /Half << /ca 0.5 >> >> >>"
+                                 " /Contents " + std::to_string(stream) + " 0 R >>");
+    b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R >>");
+    b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(pageObject) + " 0 R] /Count 1 >>");
+    const std::string pdf = b.Build(catalog);
+    std::unique_ptr<Document> doc;
+    RAYOPDF_CHECK(Document::Open(pdf, "", doc) == OpenStatus::Ok, 2850);
+    FigurePaint out;
+    RAYOPDF_CHECK(StartCanvas(0, 0, 100, 100, 1, out.canvas) && out.canvas.width == 100 && out.canvas.height == 100,
+                  2850);
+    Raster::Rasterizer raster;
+    PaintStats stats;
+    PaintContent(*doc, content, doc->Resources(0), PageMatrix(*doc, 0), PaintMode::Figure, out.canvas, raster, stats,
+                 &out.colour);
+    return out;
+}
+
+void TestFigurePaint() {
+    // A red rectangle in its own colour, the paper around it white.
+    const FigurePaint red = PaintFigureContent("1 0 0 rg 10 10 30 30 re f");
+    RAYOPDF_CHECK(!red.colour.green.empty() && red.colour.blue.size() == red.canvas.pixels.size(), 2850);
+    RAYOPDF_CHECK(red.At(0, 25, 25) == 255 && red.At(1, 25, 25) == 0 && red.At(2, 25, 25) == 0, 2850);
+    RAYOPDF_CHECK(red.At(0, 5, 5) == 255 && red.At(1, 5, 5) == 255 && red.At(2, 5, 5) == 255, 2850);
+    // A rectangle clip: the fill shows only inside it, and Q restores the whole canvas.
+    const FigurePaint clipped = PaintFigureContent("q 50 50 20 20 re W n 0 g 40 40 40 40 re f Q 0 g 0 60 10 10 re f");
+    RAYOPDF_CHECK(clipped.At(0, 45, 45) == 255 && clipped.At(0, 75, 75) == 255 && clipped.At(0, 60, 60) == 0, 2851);
+    RAYOPDF_CHECK(clipped.At(0, 5, 65) == 0, 2851);
+    // /ca 0.5: black at half opacity; the stroke alpha is left at 1.
+    const FigurePaint half = PaintFigureContent("/Half gs 0 g 0 80 20 20 re f 1 w 0 G 50 10.5 m 90 10.5 l S");
+    RAYOPDF_CHECK(half.At(0, 10, 90) >= 127 && half.At(0, 10, 90) <= 128, 2852);
+    RAYOPDF_CHECK(half.At(0, 70, 10.5f) == 0, 2852);
+    // Gray content leaves the colour planes empty: the canvas is the gray image.
+    const FigurePaint gray = PaintFigureContent("0.5 g 10 10 50 50 re f 0 0 0 RG 2 w 10 80 m 90 80 l S");
+    RAYOPDF_CHECK(gray.colour.green.empty() && gray.colour.blue.empty(), 2853);
+    RAYOPDF_CHECK(gray.At(0, 30, 30) == 128 && gray.At(0, 50, 80) == 0 && gray.At(0, 95, 95) == 255, 2853);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3691,6 +3750,7 @@ int main(int argc, char** argv) {
     TestFractionBesideFramebox();
     TestPhraseOverNarrowColumns();
     TestRoomLabelsOverColumnPairs();
+    TestFigurePaint();
     std::puts("test_layout_tables: ok");
     return 0;
 }

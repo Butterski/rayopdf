@@ -193,7 +193,7 @@ void Rasterizer::AddLine(double x0, double y0, double x1, double y1) {
 }
 
 void Rasterizer::Fill(const Path& path, const Matrix& m, FillRule rule, uint8_t* pixels, uint32_t width,
-                      uint32_t height, uint8_t ink, bool darkenOnly) {
+                      uint32_t height, uint8_t ink, bool darkenOnly, size_t stride, uint8_t opacity) {
     overflowed_ = false;
     segments_.clear();
     minY_ = 0, maxY_ = -1;
@@ -239,7 +239,7 @@ void Rasterizer::Fill(const Path& path, const Matrix& m, FillRule rule, uint8_t*
         for (int i = 0; i < rowsInBand; ++i) {
             if (maxCell_[i] < minCell_[i]) continue;
             int32_t* row = cells_.data() + 2 * static_cast<ptrdiff_t>(i) * width_;
-            uint8_t* out = pixels + static_cast<size_t>(bandTop + i) * w;
+            uint8_t* out = pixels + static_cast<size_t>(bandTop + i) * (stride ? stride : w);
             int32_t acc = 0;
             // Past the last touched cell the coverage stays at the row's total cover: on to the
             // right edge unless it is zero there.
@@ -254,7 +254,8 @@ void Rasterizer::Fill(const Path& path, const Matrix& m, FillRule rule, uint8_t*
                     a &= 511;
                     if (a > 256) a = 512 - a;
                 }
-                const int32_t coverage = a > 255 ? 255 : a;
+                int32_t coverage = a > 255 ? 255 : a;
+                if (opacity != 255) coverage = coverage * opacity / 255;
                 if (coverage == 0) continue;
                 const int32_t old = out[c];
                 const int32_t mixed = old + (static_cast<int32_t>(ink) - old) * coverage / 255;
@@ -267,7 +268,8 @@ void Rasterizer::Fill(const Path& path, const Matrix& m, FillRule rule, uint8_t*
                     a &= 511;
                     if (a > 256) a = 512 - a;
                 }
-                const int32_t coverage = a > 255 ? 255 : a;
+                int32_t coverage = a > 255 ? 255 : a;
+                if (opacity != 255) coverage = coverage * opacity / 255;
                 for (; coverage > 0 && c < width_; ++c) {
                     const int32_t old = out[c];
                     const int32_t mixed = old + (static_cast<int32_t>(ink) - old) * coverage / 255;

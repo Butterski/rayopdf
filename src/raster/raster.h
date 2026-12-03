@@ -25,11 +25,12 @@ constexpr size_t kMaxSegments = size_t(1) << 21;
 
 class Rasterizer {
 public:
-    // Fills `path`, mapped by `m` to canvas pixels (y down), onto `pixels` (`width` x `height`, no
-    // row padding): each pixel moves towards `ink` by its coverage; with `darkenOnly` a pixel only
-    // ever gets darker (glyphs drawn over one another).
+    // Fills `path`, mapped by `m` to canvas pixels (y down), onto `pixels` (`width` x `height`,
+    // rows `stride` bytes apart, or `width` when 0): each pixel moves towards `ink` by its
+    // coverage times `opacity` / 255; with `darkenOnly` a pixel only ever gets darker (glyphs drawn
+    // over one another).
     void Fill(const Path& path, const Matrix& m, FillRule rule, uint8_t* pixels, uint32_t width, uint32_t height,
-              uint8_t ink = 0, bool darkenOnly = true);
+              uint8_t ink = 0, bool darkenOnly = true, size_t stride = 0, uint8_t opacity = 255);
     // True when the last Fill dropped segments over kMaxSegments.
     bool Overflowed() const { return overflowed_; }
 
