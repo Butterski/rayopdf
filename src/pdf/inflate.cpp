@@ -85,7 +85,8 @@ RAYOPDF_HOT_INLINE size_t ValuePlusExtra(uint32_t entry, uint64_t bits) {
     return Value(entry) + static_cast<size_t>(LowBits<kBmi2>(bits, TakenBits(entry)) >> Field(entry));
 }
 
-// Codes are looked up by their first kRootBits bits; a longer code's prefix leads to a subtable of
+// Codes are looked up by their first kRootBits bits (kNarrowRoot for a dynamic block's literal/length
+// code of no longer codes: ReadDynamicTables); a longer code's prefix leads to a subtable of
 // its remaining bits, at most 15 in all. The tables hold the root and at most this many subtables:
 // a code is complete wherever it has codes longer than the root (BuildTable refuses an incomplete
 // one but for a single code of one bit), so every prefix with a subtable leads to at least two
@@ -93,6 +94,7 @@ RAYOPDF_HOT_INLINE size_t ValuePlusExtra(uint32_t entry, uint64_t bits) {
 // every symbol a subtable: 26 KB instead of 43 KB (DynamicTables).
 constexpr unsigned kLitLenRoot = 11;
 constexpr unsigned kDistRoot = 8;
+constexpr unsigned kNarrowRoot = 10;
 constexpr unsigned kPrecodeRoot = 7;
 constexpr size_t kLitLenTableSize = (size_t(1) << kLitLenRoot) + 143 * (size_t(1) << (15 - kLitLenRoot));
 constexpr size_t kDistTableSize = (size_t(1) << kDistRoot) + 15 * (size_t(1) << (15 - kDistRoot));
@@ -316,10 +318,12 @@ inline uint64_t Load64(const uint8_t* at) {
 
 inline void Store64(uint8_t* at, uint64_t value) { std::memcpy(at, &value, 8); }
 
-// The entry for the code at the bottom of `bits`, through its subtable when it is longer than `root`.
+// The entry for the code at the bottom of `bits`: its root entry at the root's `mask`, then, for a
+// code longer than the root, its subtable's. A table has subtables only with a root of `root` bits
+// (a smaller root holds every code), so they are read past that many.
 template <bool kBmi2>
-RAYOPDF_HOT_INLINE uint32_t Lookup(const uint32_t* table, uint64_t bits, unsigned root) {
-    uint32_t entry = table[bits & ((uint64_t(1) << root) - 1)];
+RAYOPDF_HOT_INLINE uint32_t Lookup(const uint32_t* table, uint64_t bits, uint64_t mask, unsigned root) {
+    uint32_t entry = table[bits & mask];
     if (entry & kSubtableBit) entry = table[Value(entry) + LowBits<kBmi2>(bits >> root, Field(entry))];
     return entry;
 }
@@ -654,8 +658,18 @@ private:
         }
         if (!Within()) return Step::Truncated;
         if (lengths[256] == 0) return Step::Corrupt;
-        const size_t litlenEntries = BuildTable(lengths, litlenCount, kLitLenRoot, dynamic_, kLitLenTableSize, true,
-                                                false, kLitLenEntries, counts[0]);
+        // A literal/length code no longer than kNarrowRoot bits has a root that wide: a smaller
+        // table to fill, read by its own build of the decoding loop (DecodeCodes), whose mask stays
+        // a constant. A root that narrow has no subtables.
+        unsigned longest = 1;
+        for (unsigned bits = 15; bits > 1; bits--)
+            if (counts[0][bits] != 0) {
+                longest = bits;
+                break;
+            }
+        narrow_ = longest <= kNarrowRoot;
+        const size_t litlenEntries = BuildTable(lengths, litlenCount, narrow_ ? kNarrowRoot : kLitLenRoot, dynamic_,
+                                                kLitLenTableSize, true, false, kLitLenEntries, counts[0]);
         if (litlenEntries == 0 || !BuildTable(lengths + litlenCount, distanceCount, kDistRoot, dynamic_ + litlenEntries,
                                               kDistTableSize, true, true, kDistanceEntries, counts[1])) {
             return Step::Corrupt;
@@ -684,6 +698,7 @@ private:
         if (type == 1) {
             litlen_ = Fixed().litlen;
             distance_ = Fixed().distance;
+            narrow_ = false;
             return Step::Ok;
         }
         if (type != 2) return Step::Corrupt;
@@ -713,26 +728,30 @@ private:
     // cap_, into the slack. With BMI2 (runtime dispatch) the same code compiled for it.
     Step DecodeCodes() {
 #if RAYOPDF_INFLATE_BMI2
-        if (UseBmi2()) return DecodeCodesBmi2();
+        if (UseBmi2()) return narrow_ ? DecodeCodesBmi2<kNarrowRoot>() : DecodeCodesBmi2<kLitLenRoot>();
 #endif
-        return DecodeCodesWith<false>();
+        return narrow_ ? DecodeCodesWith<false, kNarrowRoot>() : DecodeCodesWith<false, kLitLenRoot>();
     }
 
 #if RAYOPDF_INFLATE_BMI2
-    __attribute__((target("bmi2"), noinline)) Step DecodeCodesBmi2() { return DecodeCodesWith<true>(); }
+    template <unsigned kRoot>
+    __attribute__((target("bmi2"), noinline)) Step DecodeCodesBmi2() { return DecodeCodesWith<true, kRoot>(); }
 #endif
 
     // DecodeCodes. While 16 input bytes are left, a refill is a single load, and the next code's
     // entry is looked up before it from the bits already there, which keeps the refill off the
     // chain of lookups; up to three literals go between refills. The last bytes go a code at a
     // time, each checked against the end of the input so that no byte comes from padding.
-    template <bool kBmi2>
+    template <bool kBmi2, unsigned kRoot>
     RAYOPDF_HOT_INLINE Step DecodeCodesWith() {
         uint8_t* const w = buf_;
         size_t o = o_;
         const size_t target = cap_;
         const uint32_t* const lit = litlen_;
         const uint32_t* const dist = distance_;
+        // The literal/length root's mask (its subtables, with the full root only, past kLitLenRoot).
+        constexpr uint64_t litMask = (uint64_t(1) << kRoot) - 1;
+        constexpr uint64_t distMask = (uint64_t(1) << kDistRoot) - 1;
         if (end_ - in_ >= 16) {
             const uint8_t* const fastEnd = end_ - 16;
             uint64_t bb = bitbuf_;
@@ -749,11 +768,10 @@ private:
                 bb >>= TakenBits(entry);
                 bl -= entry;
             };
-            constexpr uint64_t kRootMask = (1u << kLitLenRoot) - 1;
             bool ok = true;
             bool ended = false;
             refill();
-            uint32_t entry = lit[bb & kRootMask];
+            uint32_t entry = lit[bb & litMask];
             // At the top at least 56 bits, and `entry` is the next code's.
             while (o < target && ip <= fastEnd) {
                 uint64_t saved = bb;
@@ -761,17 +779,17 @@ private:
                 if (IsLiteral(entry)) {
                     // Up to two more codes of 11 bits whole in the root table: 15 + 22 bits.
                     uint8_t literal = static_cast<uint8_t>(Value(entry));
-                    entry = lit[bb & kRootMask];
+                    entry = lit[bb & litMask];
                     if (IsLiteral(entry)) {
                         consume(entry);
                         w[o++] = literal;
                         literal = static_cast<uint8_t>(Value(entry));
-                        entry = lit[bb & kRootMask];
+                        entry = lit[bb & litMask];
                         if (IsLiteral(entry)) {
                             consume(entry);
                             w[o++] = literal;
                             literal = static_cast<uint8_t>(Value(entry));
-                            entry = lit[bb & kRootMask];
+                            entry = lit[bb & litMask];
                         }
                     }
                     refill();  // the bits under the entry stay
@@ -786,7 +804,7 @@ private:
                         if (IsLiteral(entry)) {
                             const uint8_t literal = static_cast<uint8_t>(Value(entry));
                             refill();
-                            entry = lit[bb & kRootMask];
+                            entry = lit[bb & litMask];
                             w[o++] = literal;
                             continue;
                         }
@@ -799,7 +817,7 @@ private:
                 }
                 // At least 36 bits left for the distance's 15 and 13.
                 const size_t length = ValuePlusExtra<kBmi2>(entry, saved);
-                const uint32_t code = Lookup<kBmi2>(dist, bb, kDistRoot);
+                const uint32_t code = Lookup<kBmi2>(dist, bb, distMask, kDistRoot);
                 const size_t back = ValuePlusExtra<kBmi2>(code, bb);
                 consume(code);
                 if ((code & kExceptional) || back > o) {  // invalid, or before the start of the output
@@ -807,7 +825,7 @@ private:
                     break;
                 }
                 refill();
-                entry = lit[bb & kRootMask];
+                entry = lit[bb & litMask];
                 CopyMatch(w + o, back, length);
                 o += length;
             }
@@ -822,7 +840,7 @@ private:
         while (o < target) {
             Refill();
             const size_t before = o;
-            const uint32_t entry = Lookup<kBmi2>(lit, bitbuf_, kLitLenRoot);
+            const uint32_t entry = Lookup<kBmi2>(lit, bitbuf_, litMask, kLitLenRoot);
             const uint64_t lengthBits = bitbuf_;
             Bits(TakenBits(entry));
             if (IsLiteral(entry)) {
@@ -836,7 +854,7 @@ private:
             } else {
                 // At least 56 bits after the refill: 20 for the length, 28 for the distance.
                 const size_t length = ValuePlusExtra<kBmi2>(entry, lengthBits);
-                const uint32_t code = Lookup<kBmi2>(dist, bitbuf_, kDistRoot);
+                const uint32_t code = Lookup<kBmi2>(dist, bitbuf_, distMask, kDistRoot);
                 const size_t back = ValuePlusExtra<kBmi2>(code, bitbuf_);
                 Bits(TakenBits(code));
                 if (!Within()) {
@@ -886,6 +904,7 @@ private:
     size_t storedLeft_ = 0;
     const uint32_t* litlen_ = nullptr;
     const uint32_t* distance_ = nullptr;
+    bool narrow_ = false;  // the literal/length table's root has kNarrowRoot bits, not kLitLenRoot
     uint32_t* const dynamic_;  // DynamicTables::entries
 };
 
