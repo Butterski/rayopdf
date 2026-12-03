@@ -660,7 +660,6 @@ struct BidiScratch {
 // `direction` -1 lets the characters decide the paragraph direction, 0 forces left-to-right.
 // True when the line's paragraph direction is right-to-left.
 bool ToLogicalOrder(PageData& page, const Line& line, BidiScratch& s, int direction) {
-    if (line.dir != 0) return false;
     // Only lines with a character that starts with a RightToLeftLead byte can hold right-to-left
     // text.
     bool candidate = false;
@@ -2394,26 +2393,31 @@ void BuildLines(PageData& page, bool mathScripts) {
     // final punctuation on the right), whatever most of its characters are. When the page sets
     // right-to-left text that way only (short lines flush left, none flush right), its full lines
     // with right-to-left text are left-to-right paragraphs too: they wrap into those short lines.
+    // Each of the four line directions has its own extent and counts (turned lines read alike).
     // A page whose text has none of the lead bytes such a character starts with has no line to
     // reorder.
     if (!HasRightToLeftLead(page.text)) return;
     BidiScratch bidi;
-    float left = INFINITY, right = -INFINITY;
-    for (const Line& line : page.lines)
-        if (line.dir == 0) left = Fmin(left, line.u0), right = Fmax(right, line.u1);
-    uint32_t flushLeft = 0, flushRight = 0;
+    float left[4] = {INFINITY, INFINITY, INFINITY, INFINITY}, right[4] = {-INFINITY, -INFINITY, -INFINITY, -INFINITY};
     for (const Line& line : page.lines) {
-        const float em = Fmax(line.size, 1.0f);
-        const bool atLeft = line.u0 - left <= em, atRight = right - line.u1 <= em;
-        if (atLeft == atRight || line.dir != 0 || !HoldsRightToLeft(page, line)) continue;
-        if (atLeft && right - line.u1 >= 3 * em) flushLeft++;
-        if (atRight && line.u0 - left >= 3 * em) flushRight++;
+        const uint32_t d = line.dir & 3;
+        left[d] = Fmin(left[d], line.u0), right[d] = Fmax(right[d], line.u1);
     }
-    const bool leftAligned = flushLeft > 0 && flushRight == 0;
-    for (Line& line : page.lines) {
+    uint32_t flushLeft[4] = {}, flushRight[4] = {};
+    for (const Line& line : page.lines) {
+        const uint32_t d = line.dir & 3;
         const float em = Fmax(line.size, 1.0f);
-        const bool atLeft = line.u0 - left <= em;
-        const int direction = atLeft && (right - line.u1 >= 3 * em || leftAligned) ? 0 : -1;
+        const bool atLeft = line.u0 - left[d] <= em, atRight = right[d] - line.u1 <= em;
+        if (atLeft == atRight || !HoldsRightToLeft(page, line)) continue;
+        if (atLeft && right[d] - line.u1 >= 3 * em) flushLeft[d]++;
+        if (atRight && line.u0 - left[d] >= 3 * em) flushRight[d]++;
+    }
+    for (Line& line : page.lines) {
+        const uint32_t d = line.dir & 3;
+        const float em = Fmax(line.size, 1.0f);
+        const bool leftAligned = flushLeft[d] > 0 && flushRight[d] == 0;
+        const bool atLeft = line.u0 - left[d] <= em;
+        const int direction = atLeft && (right[d] - line.u1 >= 3 * em || leftAligned) ? 0 : -1;
         if (ToLogicalOrder(page, line, bidi, direction)) line.flags |= kLineRtl;
     }
 }

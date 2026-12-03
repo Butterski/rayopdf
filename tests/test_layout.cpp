@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Core tests of src/layout: the layout and semantic stages on pages built glyph by glyph, then the
 // whole conversion on PDFs built in memory (tests/pdf_builder.h), and the output options (front
-// matter, page markers, JSON). Exit codes 400-499, 700-749, 1900-1949, 2400-2449 and 2585-2599.
+// matter, page markers, JSON). Exit codes 400-499, 700-749, 1900-1949, 2400-2449, 2585-2599 and
+// 3000-3049.
 #include "check.h"
 #include "pdf_builder.h"
 #include "test_files.h"
@@ -1000,6 +1001,30 @@ void TestPdfOcrLayer() {
     RAYOPDF_CHECK(md.find('`') == std::string::npos && md.find('#') == std::string::npos, 471);
     RAYOPDF_CHECK(md.find("<sup>") == std::string::npos && md.find("<sub>") == std::string::npos, 472);
     RAYOPDF_CHECK(md.find('*') == std::string::npos, 473);
+}
+
+void TestPdfTurnedRightToLeft() {
+    // Hebrew on a line turned a quarter (a ToUnicode CMap maps ABCD to ם ו ל ש, set in visual
+    // order) beside an upright English line: the turned word is written in logical order.
+    Test::PdfBuilder b;
+    const int catalog = b.Reserve();
+    const int pages = b.Reserve();
+    const int cmap = b.AddStream("", "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+                                     "1 begincodespacerange <00> <FF> endcodespacerange\n"
+                                     "5 beginbfchar <41> <05DD> <42> <05D5> <43> <05DC> <44> <05E9> <20> <0020>\n"
+                                     "endbfchar endcmap CMapName currentdict /CMap defineresource pop end end");
+    const int content = b.AddFlateStream("", "BT /F1 12 Tf 72 700 Td (An upright English line of ordinary text.) Tj ET\n"
+                                             "BT /F2 12 Tf 0 1 -1 0 300 100 Tm (ABCD) Tj ET");
+    const int page = b.Add("<< /Type /Page /Parent " + std::to_string(pages) +
+                           " 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 "
+                           "/BaseFont /Helvetica >> /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode " +
+                           std::to_string(cmap) + " 0 R >> >> >> /Contents " + std::to_string(content) + " 0 R >>");
+    b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R >>");
+    b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
+    const std::string md = ConvertPdf(b.Build(catalog));
+    Show("pdf turned right to left", md);
+    RAYOPDF_CHECK(Contains(md, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D") && !Contains(md, "\xD7\x9D\xD7\x95\xD7\x9C\xD7\xA9"),
+                  3002);
 }
 
 void TestPdfMalformed() {
@@ -2385,6 +2410,7 @@ int main() {
     TestPdfActualText();
     TestPdfLinkAndEmptyPage();
     TestPdfMalformed();
+    TestPdfTurnedRightToLeft();
     TestPdfOcrLayer();
     TestPdfImages();
     TestSinglePageEdges();
