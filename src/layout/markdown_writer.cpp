@@ -1920,8 +1920,16 @@ void Writer::WriteWords(const Block& block) {
             }
             uint32_t runEnd = k + 1;
             while (runEnd < stop && refs[runEnd].script == script && styles[runEnd] == styles[k] &&
-                   !(refs[runEnd].flags & kGlyphImage) && !(brackets && bracket(runEnd)))
+                   !(refs[runEnd].flags & kGlyphImage))
                 ++runEnd;
+            // Inside an internal link a bracket ends the run too (looked for apart, so that the
+            // loop above stays as short as it is outside such links).
+            if (brackets)
+                for (uint32_t j = k + 1; j < runEnd; ++j)
+                    if (bracket(j)) {
+                        runEnd = j;
+                        break;
+                    }
             // An unraised "(a)" reference inside the run ends it.
             if (letterRefs && script == kScriptNone)
                 for (uint32_t j = k + 1; j < runEnd; ++j)
