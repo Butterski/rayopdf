@@ -285,6 +285,14 @@ def check_serve(c: Checker, work: Path, hello: str, locked: str, picture: str) -
     c.check("serve with an image directory", c.run("--serve", "--json", "--images=dir").returncode == 2)
     r = c.run("--serve", "--json", stdin=b"")
     c.check("serve of an empty input", r.returncode == 0 and len(records(r.stdout)) == 1)
+    # "output":"-" is no output: the Markdown comes in the answer, never raw into the protocol.
+    stdin = "".join(json.dumps({"id": n, "input": hello, "output": "-"}) + "\n" for n in range(8)).encode()
+    for workers in (1, 4):
+        r = c.run("--serve", "--json", f"--workers={workers}", stdin=stdin)
+        lines = records(r.stdout)
+        c.check(f"serve output - answered inline, {workers} worker(s)", r.returncode == 0 and len(lines) == 9 and
+                not any("unparsed" in line for line in lines) and
+                all("Hello World" in line.get("markdown", "") for line in lines[1:]), repr(r.stdout[:300]))
 
 
 def build_pages_pdf(contents: list[bytes]) -> bytes:

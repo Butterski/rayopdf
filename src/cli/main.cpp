@@ -185,7 +185,7 @@ void PrintUsage(std::FILE* out) {
         "                     without FILE)\n"
         "\n"
         "--serve --json reads requests {\"id\":\"1\",\"input\":\"a.pdf\",\"output\":\"a.md\",\"args\":[...]}\n"
-        "(\"output\" left out: the answer carries the Markdown, or with --format=json the JSON as\n"
+        "(\"output\" left out or \"-\": the answer carries the Markdown, or with --format=json the JSON as\n"
         "\"json\", with --format=chunks the chunks as the array \"chunks\", with --format=inspect the\n"
         "HTML as \"html\", with --format=text the text as \"text\", with --format=html the HTML as\n"
         "\"html\") and answers each with its record, in request order, after a first line\n"
@@ -776,8 +776,11 @@ int RunBatch(const std::string& inputFolder, const std::string& outputFolder, co
 void ServeRequest(const Serve::Request& request, const DocumentOptions& session, std::string& markdown,
                   Batch::Record& record, Layout::OcrSession& ocr) {
     const Clock::time_point start = Clock::now();
+    // "output":"-" is the same as no output: the answer carries the text (standard output carries
+    // the protocol only).
+    const bool hasOutput = request.hasOutput && request.output != "-";
     record.input = request.input;
-    record.output = request.hasOutput ? request.output : std::string("-");
+    record.output = hasOutput ? request.output : std::string("-");
     DocumentOptions document = session;
     for (const std::string& arg : request.args) {
         std::string error;
@@ -789,11 +792,11 @@ void ServeRequest(const Serve::Request& request, const DocumentOptions& session,
         return;
     }
     Layout::ConvertOptions options = document.convert;
-    ChooseImageTarget(request.hasOutput ? request.output : std::string(), document, options);
+    ChooseImageTarget(hasOutput ? request.output : std::string(), document, options);
     if (options.ocr.addon == session.convert.ocr.addon) options.ocr.session = &ocr;
-    ConvertDocument(request.input, request.hasOutput ? request.output : std::string(), document.password, options,
-                    markdown, record, true);
-    if (record.code == kExitOk && !request.hasOutput) {
+    ConvertDocument(request.input, hasOutput ? request.output : std::string(), document.password, options, markdown,
+                    record, true);
+    if (record.code == kExitOk && !hasOutput) {
         if (options.format == Layout::OutputFormat::Json) {
             record.hasJson = true;
             record.json.assign(markdown, 0, markdown.empty() ? 0 : markdown.size() - 1);  // without its line break

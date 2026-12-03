@@ -5,7 +5,8 @@
 //
 //   {"id":"1","input":"a.pdf","output":"a.md","args":["--pages=1-3"]}
 //
-// "input" is required; "output" may be left out, and the answer then carries the Markdown itself.
+// "input" is required; "output" may be left out (or be "-"), and the answer then carries the
+// Markdown itself.
 // The reader takes exactly that shape (strings, an integer id and an array of strings as values; no
 // nesting, no null) and rejects anything else, reading each byte once. The fuzz target
 // fuzz_common_serve reads untrusted lines through it.
