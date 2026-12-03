@@ -634,22 +634,32 @@ python3 tools/eval.py train --kind edge-rows                   # models/edge_row
 
 - `train-data` runs the static binary of `--bin-dir` in the `cli` image without network. Edge
   rows come from DocLayNet's train selection (training) and doclaynet-dev (early stopping and the
-  thresholds τ and τ_p only); the holdout doclaynet-val is never read.
+  thresholds τ and τ_p only); the holdout doclaynet-val is never read. A split's former feature
+  files are removed first, and `train/edge-rows/features.json` records the SHA-256 of the binary
+  that wrote the new ones: the features change with the rules, so the same selection gives the same
+  model only with the same binary.
 - `train` runs `eval/train/edge_rows.py` in the `train` image (`eval/docker/train.Dockerfile`:
   python 3.13-slim by digest, lightgbm 4.7.0, numpy 2.5.4) with
   `--network none`: LightGBM binary, 15 leaves, depth 5, rate 0.1, up to 60 trees with early
   stopping after 10, at least 50 rows a leaf, no bagging or feature sampling, deterministic, one
-  thread, seed 0, so two runs write the same bytes. Edge-row labels: furniture when half the row's
-  box lies in Page-header or Page-footer boxes (the doclaynet scorer's COCO-to-PDF mapping).
-  Each `.meta.json` holds the data's SHA-256, the parameters, the image's versions, metrics, 64
-  check vectors with their raw scores and the thresholds (over the doclaynet-dev rows the model
-  may take: kept by the rules, at most 1.35 body sizes and not ending a sentence (feature 16): τ
-  maximising furniture F1, and τ_p, the smallest threshold in steps of 0.001 whose precision over
-  those rows reaches 0.90, with its precision, recall and F1; the engine uses τ_p).
+  thread, seed 0, so two runs write the same bytes. It reads exactly the pages that
+  `data/doclaynet/selection.json` lists (a selected page without a feature file stops it), not every
+  file in the folder. Edge-row labels: furniture when half the row's box lies in Page-header or
+  Page-footer boxes (the doclaynet scorer's COCO-to-PDF mapping).
+  Each `.meta.json` holds the selection's SHA-256, the training data (the SHA-256 of the binary
+  that wrote the features and of the feature files read), the parameters, the image's versions,
+  metrics, 64 check vectors with their raw scores and the thresholds (over the doclaynet-dev rows
+  the model may take: kept by the rules, at most 1.6 body sizes and not ending a sentence (feature
+  16): τ maximising furniture F1, and τ_p, the smallest threshold in steps of 0.001 whose
+  precision over those rows reaches 0.90, with its precision, recall and F1; the engine uses τ_p).
+  The dev metrics are measured on the rows that also stopped the boosting and chose τ_p, so they
+  are optimistic; doclaynet-val in the strict gate is the check.
   The edge-row model's 23 features (`src/layout/features.h`) are those of 0.4.0's 16 plus the
   row's words, their share starting in lower case, whether it ends a sentence, the size of the
   line inside it, its pitch to that line against the text's, its rank from the edge and its
   offset from the text's left edge; a feature change needs `train-data` and `train` again.
+  Feature 13 (the share of pages holding the row's running key) is 0 on every DocLayNet page,
+  each a one-page PDF, so the trees never split on it.
 
 ## Deviations from the original plan
 

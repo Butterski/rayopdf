@@ -11,7 +11,7 @@
 // Hostile input: every loop is bounded (roadmap D8 / algorithms §1.5): value nesting 64,
 // reference chains 32, /Prev chains and the page tree cycle-checked, a page tree at most 64 levels
 // deep, every decoded stream at most `limit` bytes, the decoded bytes of a whole document at most
-// kDocumentDecodeBudget. Every limit fails closed and is counted in the report.
+// DecodeBudget. Every limit fails closed and is counted in the report.
 #pragma once
 
 #include "pdf/filters.h"
@@ -64,6 +64,14 @@ public:
     static constexpr uint32_t kMaxObjects = 8u << 20;
     static constexpr size_t kDefaultStreamLimit = size_t(256) << 20;
     static constexpr uint64_t kDocumentDecodeBudget = uint64_t(4) << 30;
+    // The decoded bytes a document of `inputBytes` may use: kDocumentDecodeBudget, or
+    // kDecodeBudgetRatio times the input when that is more: a long file of lossless images (scans,
+    // decoded again for OCR and export) outgrows a fixed budget. Each stream is still capped by
+    // Filters' ratio limit, and the budget stays linear in the input.
+    static constexpr uint64_t kDecodeBudgetRatio = 16;
+    static uint64_t DecodeBudget(size_t inputBytes);
+    // Tests only: DecodeBudget's base for documents opened from now on (0: kDocumentDecodeBudget).
+    static void SetDecodeBudgetBaseForTests(uint64_t bytes);
 
     // Reads `bytes`, a whole PDF file that the caller keeps alive and unchanged while the
     // Document lives. `password` is tried as the user password, then the owner password.

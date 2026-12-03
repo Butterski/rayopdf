@@ -34,6 +34,24 @@ The OCR branch would be the same without the CJK condition, without the image-re
 without the scanner and producer-less families (sensitivity below). The Latin + Cyrillic share of
 the R pages whose script is known is 98.1 %, so below 5 % this corpus would select branch (b).
 
+**Corrections (2026-11-27).** An audit of the evidence behind this decision against its primary
+sources found three misstatements. None changes the branch, which rests on R and on Q1–Q3 as
+measured here.
+
+- PP-OCRv6 does not cover all of CJK: it reads Simplified and Traditional Chinese, English,
+  Japanese and 46 Latin-script languages (tiny 49, without Japanese); Korean needs its own
+  recogniser (`korean_PP-OCRv5_mobile_rec`, in the add-on's script pack since 0.0.10). The census's
+  `cjk` class counts Hangul.
+- The Tesseract cost under T (1.5 s wall / 2.5 s CPU per page) is tessdoc's "Big test in Google
+  Data Center" row, which states neither its unit nor a page basis, and PP-OCRv6's 0.22 / 0.61 s
+  are end-to-end figures with an unstated thread count: the two are not like for like. The add-on
+  measured one thread on ncnn: small 2,739 ms a page (median, B2), 1,905 ms with tiny's first
+  pass (B7; [ocr-engine.md](ocr-engine.md)).
+- OCR/ML §6.3 said the published evidence predicted no reading-order or heading ML. That evidence
+  (opendataloader-bench, run by its vendor) shows an ML hybrid +0.032 NID and +0.082 MHS over
+  opendataloader's own rules, past both thresholds; Q1 and Q3 measure whether such gains hold
+  against RayoPDF, and here they do not.
+
 ## How to reproduce
 
 ```
@@ -448,6 +466,29 @@ candidate gap was a column boundary (3,884 of 3,884 in training, 1,109 of 1,109 
 `--features table-gaps` reports the gaps the column finder already accepts, so there is nothing
 to tell apart and LightGBM stops after one tree. A useful model needs candidates below the
 minimum gap as negatives. Removed in 1.1.
+
+**Audit (2026-11-27).** The shipped model is what its trainer makes: `0dbbb73` built again gives
+the ledger's binary of that commit (SHA-256 `47fc7605…`), and its `--features edge-rows` over the
+20,000 selected train pages and doclaynet-dev, trained by `eval/train/edge_rows.py`, write
+`edge_rows.json` and `edge_rows.meta.json` byte for byte. The labels hold: every COCO image of
+DocLayNet's train and val splits has precedence 0 and one entry per page, summed and united
+furniture coverage give the same labels on all 164,939 train and 14,813 dev rows, and the centre of
+a DocLayNet text cell lies in 1,863 of 1,864 sampled dev rows (the COCO-to-PDF mapping). Fixed: the
+trainer read every feature file in the folder (with every train page fetched, 69,375 pages under
+the SHA-256 of a 20,000-page selection) and did not record which binary wrote the features, which
+change with the rules; it now reads exactly the selection's pages and stops on a missing one,
+`train-data` clears a split's former files and writes `features.json` with the binary's SHA-256,
+and the meta (`training_data`) and `model_data.cpp` carry it. The v3 meta was rewritten so by the
+same training (the dump is unchanged). The meta's F1-best τ was 0.50 only because its search
+started at 0.50: searched from 0.01 it is 0.44 (kept-row F1 0.726 at precision 0.68, against
+0.663 at τ_p's precision 0.90), and the furniture F1 of all dev rows, rules and model, is 0.8936
+there against 0.8935 at τ_p. τ_p gives up nothing overall while it removes about 31 dev rows that
+are not furniture where the F1-best τ removes about 200; the engine keeps τ_p (0.795, unchanged).
+Limits that stay: the boosting never stopped early (60 of 60 trees, dev log-loss still falling;
+without the cap it stops at 164 trees, and recall at precision 0.90 over the dev rows the model
+may take goes 0.524 → 0.555 offline, but v4's fallback of 117 trees failed the gate); the dev
+metrics are optimistic, since the same rows stop the boosting and choose τ_p; and feature 13 is 0
+on every DocLayNet page, each a one-page PDF.
 
 **Tier B, outside the core.** PP-DocLayout-S for page regions and SLANet_plus with PP-LCNet for
 table structure (Apache-2.0) remain candidates for the OCR add-on. The trigger is a measured gap

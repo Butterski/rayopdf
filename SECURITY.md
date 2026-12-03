@@ -26,9 +26,14 @@ an ordinary issue.
 
 ## How the code is kept safe
 
-- Every loop over input is bounded, and every limit (nesting, reference chains, decoded bytes of
-  a stream and of a document, image sizes, table and formula work) fails closed and is counted in
-  `--report` ([roadmap D8](docs/development/roadmap.md#d8-limits)).
+- Every loop over input is bounded, and every limit fails closed
+  ([roadmap D8](docs/development/roadmap.md#d8-limits)). The limits of the object layer and
+  decoding (nesting, reference chains, decoded bytes of a stream and of a document), of the
+  content interpreter (operators, glyphs, form nesting, annotations drawn, marked-content streams)
+  and of the JSON output's markup text are counted in `--report`'s `limit_hits`; an image past
+  the size limit is left out with a comment and counted in `images_skipped`. The work bounds of
+  layout analysis (reading order, tables, figures, formula grouping and LaTeX formulas) fall back
+  to simpler analysis or to Unicode text without losing text, and are not counted.
 - The code throws no exceptions (a failed allocation ends the process), and no third-party
   library parses input in the core. The OCR add-on is a separate process: the core renders the
   page images itself and passes it pixels, never the PDF.

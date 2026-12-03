@@ -332,7 +332,9 @@ struct PageData {
     std::vector<FormulaAlt> formulaAlts;
     std::vector<uint32_t> glyphFormula;
     int contentErrors = 0;       // content streams not fully read or interpreted
-    bool limitHit = false;       // the operator or glyph budget ran out
+    // The page stopped at, or skipped work at, a safety limit (layout/interpreter.h: operators,
+    // glyphs, form depth, annotations drawn, marked-content streams); ConvertReport::limitHits.
+    bool limitHit = false;
     // Glyphs drawn by annotations (AnnotationMode::All): [annotationFirst, annotationEnd), after
     // the content's and before any the later stages add; per annotation, its share.
     uint32_t annotationFirst = 0, annotationEnd = 0;

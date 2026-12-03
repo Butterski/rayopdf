@@ -346,6 +346,11 @@ void TestBooktabs() {
         AddText(page, q2[r], 320, y);
     }
     AddProse(page, 72, 400, 600, 2);
+    // The same page with over 2,048 short ticks below the table (a chart's axis marks): too many
+    // verticals for lattices, the rules still make the table a ruled one.
+    std::vector<PageData> ticked{page};
+    for (int row = 0; row < 15; ++row)
+        for (int k = 0; k < 145; ++k) VLine(ticked[0], 20 + 4.0f * float(k), 100 + 10.0f * float(row), 104 + 10.0f * float(row));
     ConvertReport report;
     const std::string md = Run(pages, &report);
     Show("booktabs", md);
@@ -353,6 +358,25 @@ void TestBooktabs() {
     // Bold over a whole header cell is the table's styling: no emphasis written.
     RAYOPDF_CHECK(Contains(md, "| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 1,200 | 1,340 |"), 557);
     RAYOPDF_CHECK(Contains(md, "| West | 770 | 805 |"), 558);
+    Run(ticked);
+    RAYOPDF_CHECK(!ticked[0].tables.empty() && ticked[0].tables[0].kind == uint8_t(TableKind::Ruled), 2304);
+}
+
+// A lattice of 45 columns (12 pt each, a number in every cell): wider than 40 columns, within
+// the 64 a column mask holds, it is one table.
+void TestWideLattice() {
+    std::vector<PageData> pages{NewPage()};
+    PageData& page = pages[0];
+    for (int r = 0; r <= 4; ++r) HLine(page, 36, 576, 700 - 16.0f * float(r));
+    for (int c = 0; c <= 45; ++c) VLine(page, 36 + 12.0f * float(c), 636, 700);
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 45; ++c) AddText(page, std::to_string(10 + (r + c) % 90), 38 + 12.0f * float(c), 690 - 16.0f * float(r), 8);
+    ConvertReport report;
+    const std::string md = Run(pages, &report);
+    Show("wide lattice", md);
+    std::string rule = "|";
+    for (int c = 0; c < 45; ++c) rule += " --- |";
+    RAYOPDF_CHECK(report.tables == 1 && Contains(md, rule + "\n"), 2313);
 }
 
 // A header rule only (a word processor's table style): header above it, body rows below it, until
@@ -467,7 +491,7 @@ void TestFigureText() {
 // sentence ("Shares by country:"), a subfigure's caption inside the plot, the caption under it,
 // and the paragraph below.
 void TestFigureLabels() {
-    const auto build = [](bool brief) {
+    const auto build = [](bool brief, const char* caption = "Figure 1: Population of five countries.") {
         std::vector<PageData> pages{NewPage()};
         PageData& page = pages[0];
         if (brief) {
@@ -495,7 +519,7 @@ void TestFigureLabels() {
             tick.kind = ShapeKind::Line, tick.stroked = true, tick.segments = 1;
             page.shapes.push_back(tick);
         }
-        AddText(page, "Figure 1: Population of five countries.", 72, 566);
+        AddText(page, caption, 72, 566);
         AddProse(page, 72, 450, 540, 3);
         return pages;
     };
@@ -527,6 +551,10 @@ void TestFigureLabels() {
     flagged = 0;
     for (const Line& l : pages[0].lines) flagged += (l.flags & kLineFigure) && l.u1 - l.u0 < 100 && l.vb > 670;
     RAYOPDF_CHECK(flagged == 1 && Contains(md, "Shares by country:") && !Contains(md, "Austria"), 2324);
+    // Any figure's label reads as its caption ("Exhibit", "Chart"), not "Fig" alone.
+    pages = build(false, "Exhibit 1: Population of five countries.");
+    md = convert(pages, FigureText::Drop);
+    RAYOPDF_CHECK(!Contains(md, "Austria") && Contains(md, "Exhibit 1: Population of five"), 2325);
 }
 
 // Figure regions from marks whose cells touch only at their corners: eight marks set corner to
@@ -3558,6 +3586,7 @@ int main(int argc, char** argv) {
     TestCellEmphasisEscapes();
     TestLoneCellEmphasis();
     TestBooktabs();
+    TestWideLattice();
     TestHeaderRule();
     TestBorderless();
     TestFigureText();

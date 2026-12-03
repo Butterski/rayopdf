@@ -6,8 +6,11 @@
 #include "pdf_builder.h"
 
 #include "layout/convert.h"
+#include "layout/interpreter.h"
+#include "layout/pipeline.h"
 #include "layout/structure.h"
 #include "pdf/document.h"
+#include "text/font.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -130,6 +133,30 @@ void Tables() {
     RAYOPDF_CHECK(Has(md, "| Name | Value |\n| --- | --- |\n| Alpha | 12 |\n| Beta | 34 |"), 909);
     md = Run(TableDocument(true), report);
     RAYOPDF_CHECK(Has(md, "| Name | Value |\n| --- | --- |\n| Alpha | 12 |\n| Both columns | Both columns |"), 910);
+}
+
+// A table of 520 rows over 13 pages, 40 a page: kMaxTableRows holds for each page's part, not for
+// the whole table, which stays a table (it was one paragraph per cell past 500 rows).
+void LongTable() {
+    constexpr int kPages = 13, kPerPage = 40;
+    TaggedBuilder t(kPages);
+    const int doc = t.Element(0, "Document");
+    const int table = t.Element(doc, "Table");
+    std::vector<std::string> contents(kPages);
+    for (int r = 0; r < kPages * kPerPage; ++r) {
+        const int page = r / kPerPage, mcid = 2 * (r % kPerPage);
+        const double y = 740 - 17 * (r % kPerPage);
+        const int tr = t.Element(table, "TR");
+        const std::string cells[2] = {"Row " + std::to_string(r), std::to_string(r)};
+        for (int k = 0; k < 2; ++k) {
+            const int td = t.Element(tr, "TD");
+            t.Mcid(td, page, mcid + k);
+            contents[page] += MarkedText("TD", mcid + k, 72 + 150 * k, y, 12, cells[k]);
+        }
+    }
+    ConvertReport report;
+    const std::string md = Run(t.Build(contents), report);
+    RAYOPDF_CHECK(report.structure == StructureUse::Used && report.tables >= 1 && Has(md, "| Row 505 | 505 |"), 938);
 }
 
 // Two columns side by side: the tree reads the right one first (rule 1 holds: they do not overlap
@@ -310,6 +337,31 @@ void ParentTreeAndForms() {
     }
 }
 
+// A page that stopped at a safety limit (PageData::limitHit: a marked-content stream past
+// kMaxMarkStreams, the operator or glyph budget) may lack what the tree claims: the tree is Broken
+// and the untagged path runs.
+void LimitHit() {
+    const std::string pdf = HeadingDocument("H1");
+    std::unique_ptr<Document> document;
+    RAYOPDF_CHECK(Document::Open(pdf, "", document) == OpenStatus::Ok, 939);
+    Structure structure;
+    ReadStructure(*document, 0, 0, structure);
+    Text::FontCache fonts(*document);
+    for (const bool hit : {false, true}) {
+        std::vector<PageData> pages(1);
+        PageStats stats;
+        InterpretPage(*document, fonts, 0, AnnotationMode::None, nullptr, pages[0], stats);
+        pages[0].limitHit = hit;
+        const std::vector<PageTextQuality> quality(pages.size());
+        std::string md;
+        ConvertReport report;
+        ConvertPages(pages, quality, {}, false, md, report, nullptr, &structure);
+        RAYOPDF_CHECK(hit ? report.structure == StructureUse::Broken && !Has(md, "# Results")
+                          : report.structure == StructureUse::Used && Has(md, "# Results and methods\n"),
+                      939);
+    }
+}
+
 // Code, quotes, emphasis and strike-through from inline elements.
 void Inline() {
     TaggedBuilder t;
@@ -466,12 +518,14 @@ int main() {
     Headings();
     Lists();
     Tables();
+    LongTable();
     Order();
     Artifacts();
     Checks();
     RoleMap();
     Hostile();
     ParentTreeAndForms();
+    LimitHit();
     Inline();
     UntaggedAndRange();
     Figures();

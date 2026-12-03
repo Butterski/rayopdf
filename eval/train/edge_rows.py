@@ -9,13 +9,21 @@ the DocLayNet train selection; doclaynet-dev (DocLayNet's val split) only stops 
 and chooses the thresholds over the rows the model may take (kept by the rules, at most
 SIZE_LIMIT body sizes, not ending a sentence): τ (best furniture F1) and τ_p (the smallest
 threshold whose precision reaches PRECISION, 0.90, the one the engine uses). The holdout
-doclaynet-val is never read.
+doclaynet-val is never read. The dev metrics in the meta file are measured on the rows that stopped
+the boosting and chose τ_p, so they are optimistic; the strict gate's doclaynet-val is the check.
+
+Pages: exactly those of data/doclaynet/selection.json (its train and dev stems, in stem order), so
+that the meta's selection SHA-256 names the data the model learnt from; a selected page without a
+feature file stops the trainer (train-data writes an empty file for a page without edge rows). The
+features' provenance, train-data's train/edge-rows/features.json (the SHA-256 of the rayopdf
+binary that wrote them), is required and copied into the meta with the SHA-256 of the feature files
+read, since the features change with the rules: the same selection and binary give the same bytes.
 
 LightGBM binary: num_leaves 15, max_depth 5, learning_rate 0.1, up to 60 trees with early
 stopping after 10 rounds on dev, min_data_in_leaf 50, no bagging or feature sampling,
 deterministic, row-wise, one thread, seed 0: two runs give the same bytes. Writes
 <out>/edge_rows.json (booster.dump_model()) and <out>/edge_rows.meta.json (selection SHA-256,
-parameters, versions, metrics, 64 check vectors with their raw scores, τ and τ_p).
+training data, parameters, versions, metrics, 64 check vectors with their raw scores, τ and τ_p).
 
 Usage (tools/eval.py train runs it):
   python3 /opt/eval/train/edge_rows.py --data /data/doclaynet --features /features --out /out
@@ -56,16 +64,36 @@ def furniture_boxes(coco: dict) -> dict[str, list[list[float]]]:
     return out
 
 
-def load(split: str, data: Path, features: Path, boxes: dict) -> tuple[list, list, list, list]:
-    """Feature vectors, labels, rule flags and (stem, line) keys of a split, in stem order."""
+def selected_stems(selection: dict, split: str) -> list[str]:
+    """The stems of the split's pages in data/doclaynet/selection.json, sorted."""
+    stems = sorted(Path(name).stem for name in selection["sha256"]
+                   if name.startswith(f"{split}/") and name.endswith(".pdf"))
+    if not stems:
+        raise SystemExit(f"edge_rows: selection.json lists no {split} page")
+    return stems
+
+
+def load(split: str, data: Path, features: Path, boxes: dict, stems: list[str]) -> tuple[list, list, list, list, str]:
+    """Feature vectors, labels, rule flags and (stem, line) keys of the split's selected pages, in
+    stem order, and the SHA-256 of their feature files (name and bytes, in that order)."""
     xs, ys, rules, keys = [], [], [], []
-    for path in sorted((features / split).glob("*.jsonl")):
-        stem = path.stem
+    missing = [stem for stem in stems if not (features / split / f"{stem}.jsonl").is_file()]
+    if missing:
+        raise SystemExit(f"edge_rows: {len(missing)} selected {split} pages have no feature file, the first "
+                         f"{missing[0]}.jsonl (run tools/eval.py train-data --kind edge-rows)")
+    digest = hashlib.sha256()
+    for stem in stems:
+        path = features / split / f"{stem}.jsonl"
+        content = path.read_bytes()
+        digest.update(f"{split}/{stem}.jsonl\n".encode())
+        digest.update(hashlib.sha256(content).digest())
         meta = json.loads((data / split / f"{stem}.json").read_text(encoding="utf-8"))["metadata"]
         w, h = float(meta["original_width"]), float(meta["original_height"])
         sx, sy = w / float(meta["coco_width"]), h / float(meta["coco_height"])
         pdf_boxes = [(x * sx, h - (y + bh) * sy, (x + bw) * sx, h - y * sy) for x, y, bw, bh in boxes.get(stem, [])]
-        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
+        # bytes.splitlines splits at \n and \r alone, which a JSON string escapes; str.splitlines
+        # would also split inside a row's text at U+0085, U+2028 or U+2029.
+        for n, line in enumerate(content.splitlines()):
             record = json.loads(line)
             x0, y0, x1, y1 = record["box"]
             area = max(x1 - x0, 0.0) * max(y1 - y0, 0.0)
@@ -76,7 +104,7 @@ def load(split: str, data: Path, features: Path, boxes: dict) -> tuple[list, lis
             ys.append(1 if area > 0 and inside >= 0.5 * area else 0)
             rules.append(record["rules"])
             keys.append(f"{stem}:{n}")
-    return xs, ys, rules, keys
+    return xs, ys, rules, keys, digest.hexdigest()
 
 
 def f1(truth: numpy.ndarray, predicted: numpy.ndarray) -> float:
@@ -101,11 +129,18 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="folder for the model files")
     args = parser.parse_args()
 
+    selection_bytes = (args.data / "selection.json").read_bytes()
+    selection = json.loads(selection_bytes)
+    manifest_path = args.features / "features.json"
+    if not manifest_path.is_file():
+        raise SystemExit(f"edge_rows: no {manifest_path} (tools/eval.py train-data writes it with the features)")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     coco = args.data / "coco"
     train_boxes = furniture_boxes(json.loads((coco / "train.json").read_text(encoding="utf-8")))
     dev_boxes = furniture_boxes(json.loads((coco / "val.json").read_text(encoding="utf-8")))
-    xt, yt, _, _ = load("train", args.data, args.features, train_boxes)
-    xd, yd, rd, kd = load("dev", args.data, args.features, dev_boxes)
+    train_stems, dev_stems = selected_stems(selection, "train"), selected_stems(selection, "dev")
+    xt, yt, _, _, train_digest = load("train", args.data, args.features, train_boxes, train_stems)
+    xd, yd, rd, kd, dev_digest = load("dev", args.data, args.features, dev_boxes, dev_stems)
     xt, yt = numpy.asarray(xt, dtype=numpy.float64), numpy.asarray(yt)
     xd, yd, rd = numpy.asarray(xd, dtype=numpy.float64), numpy.asarray(yd), numpy.asarray(rd)
     if xt.shape[1:] != (FEATURES,) or xd.shape[1:] != (FEATURES,):
@@ -123,27 +158,25 @@ def main() -> int:
     # sentence (feature ENDS_SENTENCE).
     truth = yd.astype(bool)
     kept = (rd == 0) & (xd[:, 3] <= SIZE_LIMIT) & (xd[:, ENDS_SENTENCE] == 0)
+    # The grids start near 0, not at 0.5: the F1-best threshold of v3 lies below 0.5 (0.44), where
+    # a search from 0.5 reported its lower end as the best.
     best_tau, best_f1 = 1.0, -1.0
-    for tau in numpy.round(numpy.arange(0.50, 0.995, 0.01), 2):
+    for tau in numpy.round(numpy.arange(0.01, 0.995, 0.01), 2):
         score = f1(truth[kept], probability[kept] >= tau)
         if score > best_f1:
             best_tau, best_f1 = float(tau), score
     # τ_p: the smallest threshold (steps of 0.001) at which at least PRECISION of the kept rows the
     # model would remove are furniture.
-    tau_p = None
-    for tau in numpy.round(numpy.arange(0.500, 0.9995, 0.001), 3):
-        precision, recall = precision_recall(truth[kept], probability[kept] >= tau)
-        if precision >= PRECISION:
-            tau_p = float(tau)
-            break
+    tau_p = next((float(tau) for tau in numpy.round(numpy.arange(0.001, 0.9995, 0.001), 3)
+                  if precision_recall(truth[kept], probability[kept] >= tau)[0] >= PRECISION), None)
     if tau_p is None:
         raise SystemExit(f"edge_rows: no threshold below 1 reaches precision {PRECISION} on dev")
+    precision, recall = precision_recall(truth[kept], probability[kept] >= tau_p)
     rules_only = rd.astype(bool)
     combined = rules_only | (kept & (probability >= best_tau))
     combined_p = rules_only | (kept & (probability >= tau_p))
 
     model = booster.dump_model(num_iteration=booster.best_iteration)
-    selection = (args.data / "selection.json").read_bytes()
     versions = json.loads(Path("/opt/eval/versions.json").read_text(encoding="utf-8"))
     checks = [{"key": kd[i], "features": [float(v) for v in xd[i]], "raw": float(raw[i])}
               for i in range(min(64, len(kd)))]
@@ -151,7 +184,12 @@ def main() -> int:
         "schema": 1,
         "model": "edge_rows",
         "features": FEATURES,
-        "selection_sha256": hashlib.sha256(selection).hexdigest(),
+        "selection_sha256": hashlib.sha256(selection_bytes).hexdigest(),
+        "training_data": {
+            "extractor_sha256": manifest["binary_sha256"],
+            "pages": {"train": len(train_stems), "dev": len(dev_stems)},
+            "features_sha256": {"train": train_digest, "dev": dev_digest},
+        },
         "parameters": {**PARAMS, "num_boost_round": ROUNDS, "early_stopping_rounds": PATIENCE},
         "best_iteration": int(booster.best_iteration),
         "versions": versions,

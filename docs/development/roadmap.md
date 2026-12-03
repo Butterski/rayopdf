@@ -582,13 +582,18 @@ user 65532 in `/w`.
 ### D8 Limits
 
 The limits of [algorithms §1.5](../research/algorithms.md#15-hostile-input-limits-precedents):
-object nesting 64, form XObject depth 40 with a cycle set, a page-tree cycle set, q/Q stack 256,
-operand stack 64, Flate output per stream min(256 MiB, 1000 × compressed size), a per-document
-decoded-bytes budget, a per-page operator budget and a per-document wall-clock budget. Every limit
-fails closed and is counted in `--report`. Annotations: at most 4,096 widgets and FreeText
-annotations drawn a page (past it the page counts a limit hit), 32 field-parent hops, 4,096 bytes
-of a field value drawn; 4,096 markup annotations kept a page, 1,024 quads each and 64 KiB of a
-comment.
+object nesting 64, form XObject depth 40 with a cycle set (a deeper form is skipped), a page-tree
+cycle set, q/Q stack 256, operand stack 64, Flate output per stream min(256 MiB, 1000 ×
+compressed size), a per-document decoded-bytes budget (4 GiB, or 16 × the file when that is
+more), and a per-page operator budget (past it only text and state operators run, so text after
+a heavy drawing stays). No wall-clock budget is kept outside the OCR add-on's client: the bounds
+are on work. Every limit fails closed. Those of the object layer, decoding, the interpreter and
+the JSON output's markup text are counted in `--report`'s `limit_hits`; the work bounds of layout
+analysis (reading order, tables, figures, formula grouping and LaTeX formulas) fall back to
+simpler analysis or to Unicode text without losing text, and are not counted. Annotations: at
+most 4,096 widgets and FreeText annotations drawn a page (past it the page counts a limit hit),
+32 field-parent hops, 4,096 bytes of a field value drawn; 4,096 markup annotations kept a page,
+1,024 quads each and 64 KiB of a comment.
 
 ## Milestones
 

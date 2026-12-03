@@ -183,6 +183,10 @@ struct ConvertReport {
     int imagesMaskDropped = 0;       // written images whose mask the file lacks (JPX, see image.h)
     int headerFooterLines = 0;       // repeated page headers, footers and page numbers removed
     int contentErrors = 0;           // content streams that could not be fully read or interpreted
+    // Safety limits the conversion reached, past the document's (DocumentReport::limitHits): pages
+    // that stopped at or skipped work at an interpreter limit (PageData::limitHit) and markups whose
+    // JSON text passed its budget. `--report`'s limit_hits is the sum of both.
+    int limitHits = 0;
     StructureUse structure = StructureUse::None;
     uint32_t structureElements = 0;  // structure elements read (0 without a tree)
     // Exact recovery (layout/exact.h). With Used the Markdown is the payload and the counters above

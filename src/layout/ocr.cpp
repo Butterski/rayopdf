@@ -174,7 +174,12 @@ void RecognisePages(const Document& document, Text::FontCache& fonts, const OcrO
         }
 
         if (whole) {
-            if (ComposeImages(document, page, plan.images, 0, 0, page.width, page.height, canvas) == 0) continue;
+            // None of its images could be decoded (the document's decode budget spent, a broken
+            // stream): the page fails, and says so, rather than reading as a page without text.
+            if (ComposeImages(document, page, plan.images, 0, 0, page.width, page.height, canvas) == 0) {
+                if (!plan.images.empty()) pageFailed();
+                continue;
+            }
             const size_t before = page.glyphs.size();
             uint32_t added = 0;
             const OcrStatus status = Recognise(*session, canvas, page, added);

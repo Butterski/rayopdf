@@ -88,12 +88,12 @@ Flate robustness matters more than raw throughput:
 3. **Flate**: an rayopdf-owned streaming inflater, forked from `RayoMd::Inflate` (Apache-2.0, same author) with three changes:
    - unknown output size with geometric growth;
    - salvage mode that returns the bytes decoded before an error or truncation, and accepts a missing or bad Adler and zlib header;
-   - hard caps: per stream min(256 MiB, 1000× compressed size) and a per-document decoded budget `[INFERENCE: thresholds; PDFium uses a flat 1 GiB]`.
+   - hard caps: per stream min(256 MiB, 1000× compressed size) and a per-document decoded budget `[INFERENCE: thresholds; PDFium uses a flat 1 GiB]`. As built since 2026-11-27: the larger of 4 GiB and 16 × the file's size, so that a long scan's images are not cut off after a few hundred pages.
    - Reuse `UnfilterPngRow` for predictors, generalised to any bpp.
    - libdeflate stays a test oracle only, as in RayoMD; it cannot salvage.
 4. **Implement** LZW, A85, AHx, RL and the crypt filters. Pass image filters through. Recognise `BrotliDecode` and report it as unsupported until a decoder is justified.
 5. **Encryption**: Standard handler R2–R6, `""` user password first, own MD5/RC4/AES/SHA-2 with test vectors from the spec; permissions ignored.
-6. **Limits**: object nesting 64, form depth 40 with a cycle set, page-tree cycle set, q/Q stack 256 `[INFERENCE]`, operand stack 64 `[INFERENCE]`, per-page operator budget plus a per-document wall-clock budget. Fuzz every parser entry point, matching RayoMD's practice.
+6. **Limits**: object nesting 64, form depth 40 with a cycle set, page-tree cycle set, q/Q stack 256 `[INFERENCE]`, operand stack 64 `[INFERENCE]`, per-page operator budget plus a per-document wall-clock budget. Fuzz every parser entry point, matching RayoMD's practice. As built: no wall-clock budget (the decode budget bounds a document's work), and past the operator budget a page keeps its text while drawing stops.
 
 ---
 

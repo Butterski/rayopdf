@@ -52,6 +52,10 @@ int FisherClusters(const float* x, const uint32_t* w, size_t n, int maxK, float 
             const size_t start = from[c][end];
             const double ww = weight[end] - weight[start];
             const double variance = std::max(deviations(start, end) / ww, floor);
+            // The points' scatter counts at least the floor's: ww / 2 at any variance, where the
+            // textbook term is their squared deviations over twice the variance (less than ww / 2
+            // where the floor raises it). Deliberate: the textbook term parts sizes from about 5 %
+            // instead of 8 % and lost readoc-dev2's arxiv head_teds (layout-math.md §2).
             logLikelihood += ww * std::log(ww / total) - ww / 2 * std::log(kTwoPi * variance) - ww / 2;
             end = start;
         }

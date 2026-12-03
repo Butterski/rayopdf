@@ -38,7 +38,7 @@ enum class TableKind : uint8_t {
 // Hostile-input bounds (roadmap D8): beyond them the candidate is dropped (fail closed).
 constexpr uint32_t kMaxTableEdges = 2048;  // merged edges per orientation and page for lattices
 constexpr int kMaxTableRows = 500;
-constexpr int kMaxTableCols = 40;
+constexpr int kMaxTableCols = 64;  // a column mask is a uint64_t
 constexpr int kMaxTablesPerPage = 64;
 
 // The columns of a table that ends its page: rows at the top of the next page that fit them

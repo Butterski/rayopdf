@@ -225,6 +225,9 @@ struct StreamScratch {
     std::string filtered;
 };
 
+// The decode budget's base (Document::SetDecodeBudgetBaseForTests).
+std::atomic<uint64_t> decodeBudgetBase{Document::kDocumentDecodeBudget};
+
 } // namespace
 
 struct Document::Impl {
@@ -301,6 +304,7 @@ struct Document::Impl {
     std::vector<Page> pages;
 
     uint64_t decoded = 0;
+    uint64_t budget = kDocumentDecodeBudget;  // decoded bytes allowed (Open: DecodeBudget)
     DocumentReport report;
     // Nested parses (the parse lock's holder's, while shared; other threads only ask whether it
     // is zero, hence atomic: plain moves).
@@ -951,13 +955,13 @@ struct Document::Impl {
     bool Budget(size_t& limit) {
         if (RAYOPDF_UNLIKELY(shared)) {
             std::lock_guard<std::mutex> lock(statsMutex);
-            uint64_t held = std::min<uint64_t>(limit, kDocumentDecodeBudget);
+            uint64_t held = std::min<uint64_t>(limit, budget);
             const std::thread::id self = std::this_thread::get_id();
             for (const Hold& hold : uncounted) {
                 if (hold.thread == self) held += hold.reader->limit_;
             }
             if (held > maxHeld) maxHeld = held;
-            if (decoded >= kDocumentDecodeBudget || kDocumentDecodeBudget - decoded <= held) OrderSensitive();
+            if (decoded >= budget || budget - decoded <= held) OrderSensitive();
             return BudgetLeft(limit);
         }
         CountUncounted(limit);
@@ -965,11 +969,11 @@ struct Document::Impl {
     }
 
     bool BudgetLeft(size_t& limit) {
-        if (decoded >= kDocumentDecodeBudget) {
+        if (decoded >= budget) {
             report.limitHits++;
             return false;
         }
-        limit = static_cast<size_t>(std::min<uint64_t>(limit, kDocumentDecodeBudget - decoded));
+        limit = static_cast<size_t>(std::min<uint64_t>(limit, budget - decoded));
         return true;
     }
 
@@ -979,9 +983,9 @@ struct Document::Impl {
     // opened, as StreamData would have counted them before this decode.
     void CountUncounted(size_t limit) {
         if (uncounted.empty()) return;
-        uint64_t held = std::min<uint64_t>(limit, kDocumentDecodeBudget);
+        uint64_t held = std::min<uint64_t>(limit, budget);
         for (const Hold& hold : uncounted) held += hold.reader->limit_;
-        if (decoded < kDocumentDecodeBudget && kDocumentDecodeBudget - decoded > held) return;
+        if (decoded < budget && budget - decoded > held) return;
         std::vector<Hold> readers;
         readers.swap(uncounted);
         for (const Hold& hold : readers) {
@@ -1760,6 +1764,7 @@ OpenStatus Document::Open(std::string_view bytes, std::string_view password, std
     std::unique_ptr<Impl> impl(new Impl(bytes));
     Impl& d = *impl;
     d.numLimit = std::min<uint64_t>(kMaxObjects, bytes.size() / 2 + 65536);
+    d.budget = DecodeBudget(bytes.size());
     d.FindHeader();
     const bool chain = d.ReadXrefChain();
     if (d.tooLarge) return OpenStatus::TooLarge;
@@ -1787,6 +1792,15 @@ OpenStatus Document::Open(std::string_view bytes, std::string_view password, std
     d.Finish();
     out.reset(new Document(std::move(impl)));
     return OpenStatus::Ok;
+}
+
+uint64_t Document::DecodeBudget(size_t inputBytes) {
+    const uint64_t base = decodeBudgetBase.load(std::memory_order_relaxed);
+    return std::max<uint64_t>(base, kDecodeBudgetRatio * static_cast<uint64_t>(inputBytes));
+}
+
+void Document::SetDecodeBudgetBaseForTests(uint64_t bytes) {
+    decodeBudgetBase.store(bytes != 0 ? bytes : kDocumentDecodeBudget, std::memory_order_relaxed);
 }
 
 std::string_view Document::Bytes() const { return impl_->bytes; }
@@ -1950,8 +1964,8 @@ bool Document::EndShared() const {
     PerThread<StreamScratch>() = StreamScratch();  // this thread's buffers go with the section, as the document's would
     // `decoded` + `maxHeld` below the budget: no check of a one-thread reading could have cut,
     // refused or counted held-back streams (Impl::Budget).
-    const bool keep = !d.orderSensitive.load(std::memory_order_relaxed) && d.decoded < kDocumentDecodeBudget &&
-                      d.maxHeld < kDocumentDecodeBudget - d.decoded;
+    const bool keep = !d.orderSensitive.load(std::memory_order_relaxed) && d.decoded < d.budget &&
+                      d.maxHeld < d.budget - d.decoded;
     if (!keep) {
         for (auto it = d.undoSlots.rbegin(); it != d.undoSlots.rend(); ++it) d.slots[it->first] = it->second;
         for (const uint32_t container : d.undoStreams) d.objectStreams.erase(container);

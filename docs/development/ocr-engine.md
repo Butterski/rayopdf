@@ -53,8 +53,11 @@ the networks.
    - box scores read the map at most 8 times in total, then fall back to the component mean.
 3. **Order.** Rows top to bottom, left to right within a row. The core orders lines itself.
 4. **Crops.** Each rectangle is cut out of the full-resolution page at its own angle, so skew is
-   handled. A crop at least 1.5 times taller than wide is turned a quarter turn (vertical text).
-   A crop is at most 192 × 12,800 samples.
+   handled. A crop at least 1.5 times taller than wide is turned a quarter turn (vertical text);
+   one less than twice as tall as wide, or reading under 4 characters, stays a line of direction
+   0, its characters near the box's centre. A crop is at most 192 × 12,800 samples. The line
+   images of `lines` requests are read as drawn, never turned: the core draws them horizontally,
+   and a line of one narrow glyph is narrower than tall.
 5. **Recognition.** The crop is resampled to height 48 (at most 3,200 wide). It is padded to at
    least 320 columns, as PaddleOCR does, and normalised to [−1, 1]. The output is decoded with
    greedy CTC; the lowest class index wins a tie.
@@ -140,6 +143,27 @@ Pinned inputs (`/opt/ocr/versions.json` in the image):
 - **Right-to-left text on turned pages through the core**: the core reorders right-to-left lines
   only in direction 0 (`src/layout/lines.cpp`), so Arabic and Hebrew pages turned a quarter or
   upside down come out in visual order.
+- **Characters tiny lacks outside CJK** (unmeasured): tiny's dictionary lacks 2,036 characters of
+  small's outside the re-read rule's CJK ranges, among them Romanian ș ț, pinyin ǎ ǐ ǒ ǔ ǚ, IPA
+  ə ɛ ɔ and some math signs, while it has look-alikes (ş ţ ă ĭ ŏ ŭ). A line tiny reads with such
+  a look-alike at confidence 0.995 or more keeps tiny's reading. The first pass was measured on
+  English pages only; no fixture holds these characters. Needed: such fixtures, tiny-first against
+  small alone on them, then a measured trigger (a confusable set made when the models are
+  converted, or the lowest character probability of Phase D).
+- **Detection scale and dpi**: detection caps the longer side at 1,280 px whatever the page's
+  dpi, chosen on letter and A4 pages; an A3 page at 300 dpi is detected at about 77 dpi effective.
+  Not measured.
+- **Script pack against a reference runtime**: the pack's ncnn conversions (fp16) were compared
+  only with pnnx's own outputs, not with ONNX Runtime at several line widths, though pnnx 20261020
+  mis-converted the Hebrew model's attention at untested widths.
+- **Character spans of lying lines**: a box read turned but kept a line of direction 0 maps its
+  characters along its height, which has hardly an x part, so they get spans of next to no width
+  at the box's centre, and the core can fold a repeated one ("11"). Spreading them over the box's
+  width was measured on 2026-11-27 (multiscript and the 300 dpi scanned development items, 244
+  documents): 9 outputs changed, none for the better: on the 5 scanned math pages (c13) a formula
+  with an integral sign split into two or three blocks, and on 4 others lines split, reordered or
+  re-indented (a limit, a fraction, a numbered code listing). Not kept; a fix needs the core to
+  place such glyphs, measured on the scanned suite.
 
 ## History
 
@@ -247,7 +271,7 @@ columns as above):
 |Build|Exe Linux / Windows, stripped (B)|Models (B)|ms/page median (p95)|Startup ms|Peak RSS (MiB)|Word F1|CER mean / pooled|NID|
 |---|---|---|---|---|---|---|---|---|
 |**ncnn small (default)**|7,310,064 / 6,504,960|30,987,999 (25,940,280 gzip -9)|2,663 (8,289)|20|745|0.9397|0.1245 / 0.0947|0.8699|
-|ncnn tiny, same options|7,310,064 / 6,504,960|6,185,082|714 (1,795)|6|374|0.9342|0.1263 / 0.0962|0.8632|
+|ncnn tiny, same options (accuracy columns: the side-1536 ONNX Runtime run above, not re-measured; ncnn tiny gave the same text on every 15th item)|7,310,064 / 6,504,960|6,185,082|714 (1,795)|6|374|0.9342|0.1263 / 0.0962|0.8632|
 
 The release archives hold the add-on and `rayopdf-ocr-models/small/`. They are 29,441,566 B
 (`rayopdf-ocr-VERSION-linux-x64-static.tar.gz`) and 29,275,719 B (`…-windows-x64.zip`). The
@@ -581,7 +605,8 @@ weights) and `…-windows-x64.zip`, unpacking into the same folder.
 **Multilingual suite** (harness suite `multiscript`: `eval/producers/multiscript.py`,
 `eval/fixtures/multiscript/`, `eval/scorer/ocr_text.py`; 63 items, 64 pages: each script at 300 dpi
 sans and serif, 200 dpi, noisy, and the 300 dpi page turned 90/180/270°). Add-on text per page,
-CER pooled / word F1:
+CER pooled / word F1. In-sample: the script routing's constants and Kannada's word gap were tuned
+on these pages, which have no held-out split.
 
 |Script|Before (f96cb56 add-on)|After|
 |---|---|---|

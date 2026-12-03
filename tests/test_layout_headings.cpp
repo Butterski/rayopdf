@@ -491,6 +491,19 @@ void TestCoverTitle() {
     RAYOPDF_CHECK(Contains(md, "June 2023") && HeadingWith(md, "June 2023").empty(), 1840);
 }
 
+// A date in German, French or Polish set large over the text ("Juni 2023", "12. März 2023",
+// "Mars 2023", "12 czerwca 2023") dates the page and titles nothing, as "June 2023" does.
+void TestForeignDates() {
+    for (const char* date : {"Juni 2023", "12. März 2023", "Mars 2023", "12 czerwca 2023"}) {
+        std::vector<PageData> page{NewPage(1)};
+        AddText(page[0], date, 72, 700, 15);
+        AddBody(page[0], 660, 6);
+        const std::string md = Run(page);
+        Show(date, md);
+        RAYOPDF_CHECK(Contains(md, date) && HeadingWith(md, date).empty(), 1847);
+    }
+}
+
 // A chapter's number set large over its title is a heading of its own; a display title's stacked
 // lines in two sizes are one heading, its capitals written as they stand.
 void TestChapterNumberAndStack() {
@@ -805,6 +818,7 @@ int main() {
     TestSubtitle();
     TestCardContent();
     TestCoverTitle();
+    TestForeignDates();
     TestChapterNumberAndStack();
     TestDivisionLabel();
     TestOcrLayerHeadings();

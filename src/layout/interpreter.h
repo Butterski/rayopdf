@@ -6,9 +6,13 @@
 // the stream they count in, the page's or a Form XObject's); paths become shapes for rulings, quote
 // bars and vector bullets.
 //
-// Hostile input: q/Q nesting is capped at kMaxStateDepth, Form XObjects at kMaxFormDepth with a
-// cycle check, and every page has an operator and a glyph budget. A broken operand skips its
-// operator; a stream that cannot be decoded or interpreted fully counts as a content error.
+// Hostile input: q/Q nesting is capped at kMaxStateDepth, Form XObjects at kMaxFormDepth (a deeper
+// form is skipped) with a cycle check, and every page has an operator and a glyph budget. Past the
+// operator budget only text and state operators run, to the end of the streams open: paths,
+// painting, images and forms are skipped, so the text after a heavy drawing stays. The glyph
+// budget ends the page. Each of these, and marked content past kMaxMarkStreams, sets
+// PageData::limitHit. A broken operand skips its operator; a stream that cannot be decoded or
+// interpreted fully counts as a content error.
 //
 // After the content, the page's annotations (§12.5) in /Annots order: link annotations with a URI
 // action become link areas (and, for the JSON output, the page's PageLink list also takes GoTo links);
@@ -54,7 +58,7 @@ constexpr size_t kMaxInlineImageBytes = size_t(64) << 20;  // inline image sourc
 constexpr uint32_t kMaxRulingsPerPage = 1u << 16;
 constexpr uint32_t kMaxPiecesPerPath = 4096;  // straight axis-aligned pieces kept of one path
 // Forms with marked content of their own per page (PageData::markStreams); MCIDs in further forms
-// are dropped (-1).
+// are dropped (-1) and the page counts a limit hit (a structure tree is then not trusted).
 constexpr size_t kMaxMarkStreams = 254;
 constexpr uint8_t kNoMarkStream = 255;
 

@@ -228,7 +228,9 @@ docling with OCR writes nothing for JPEG 2000 pages in JP2 files (49 of the 362)
 it scores NID 0.873. Text-layer tools write nothing on these pages, and empty output already
 passes 0.133 of olmOCR-bench's old-scan tests. On 63 image-only PDFs in nine scripts, RayoPDF with
 the add-on and its script pack has a pooled character error rate of 0.203 and a word F1 of
-0.718.
+0.718. These pages are development data with no held-out split: the add-on's script routing and
+Kannada's word gap were tuned on them, so the two numbers are in-sample, not a measure of
+unseen pages.
 
 ## Speed
 

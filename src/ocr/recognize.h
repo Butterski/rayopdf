@@ -5,8 +5,11 @@
 //
 // Classes: 0 is the CTC blank, 1..N the dictionary's entries in file order, N+1 a space (PaddleOCR's
 // use_space_char). Decoding takes the most probable class of each timestep (the lowest index on a
-// tie), merges repeats and drops blanks. A line's confidence is the mean of the kept characters'
-// probabilities, as PaddleOCR's CTCLabelDecode reports it.
+// tie), merges repeats and drops blanks. A line's confidence is the mean over the kept characters
+// of each one's highest probability over its run of timesteps. PaddleOCR's CTCLabelDecode takes
+// the probability at a run's first timestep instead, so these confidences run a little higher than
+// PaddleOCR's; the add-on's thresholds (rereadConf, the core's acceptance levels) were measured on
+// this engine's own values.
 #pragma once
 
 #include "common/ocr_protocol.h"

@@ -641,6 +641,10 @@ EngineStatus PpOcrEngine::Page(const GrayView& page, uint32_t, std::vector<OcrPr
         const float centre = alongY ? rect.cy : rect.cx;
         const float axis = alongY ? ay : ax;
         const int32_t lo = alongY ? line.y0 : line.x0, hi = alongY ? line.y1 : line.x1;
+        // A lying line (read turned, kept a line of direction 0) maps along the box's height,
+        // which on an upright page has hardly an x part: its characters fall near the box's
+        // centre. Spreading them over the box's width instead was measured (2026-11-27) and
+        // split formulas of scanned math pages into several blocks (ocr-engine.md, open items).
         for (size_t i = 0; i < r.text.x0.size(); ++i) {
             float a = centre + (r.text.x0[i] - length * 0.5f) * scale * axis;
             float b = centre + (r.text.x1[i] - length * 0.5f) * scale * axis;
@@ -685,17 +689,15 @@ EngineStatus PpOcrEngine::Page(const GrayView& page, uint32_t, std::vector<OcrPr
 
 EngineStatus PpOcrEngine::Lines(const std::vector<GrayView>& images, std::vector<OcrProtocol::Line>& lines) {
     lines.assign(images.size(), OcrProtocol::Line());
-    // The image of read i as the recogniser reads it: turned counter-clockwise when vertical.
+    // The image of read i as the recogniser reads it: as drawn. The core draws its line images
+    // horizontally (glyph shapes side by side), so none is turned, however narrow: a line of one
+    // glyph is narrower than tall, and the page rule for tall crops (kVerticalRatio) would read an
+    // "l" or a "1" lying on its side.
     const auto image = [&](uint32_t i, uint32_t& w, uint32_t& h) {
         const GrayView& view = images[i];
         w = view.width;
         h = view.height;
-        if (reads_[i].quarters) {
-            Turn(view, reads_[i].quarters, crop_);
-            std::swap(w, h);
-        } else {
-            crop_.assign(view.pixels, view.pixels + size_t(view.width) * view.height);
-        }
+        crop_.assign(view.pixels, view.pixels + size_t(view.width) * view.height);
     };
     // Read in order; reads_ grows as they are read, so that the shortcut sees the lines so far.
     reads_.clear();
@@ -708,7 +710,6 @@ EngineStatus PpOcrEngine::Lines(const std::vector<GrayView>& images, std::vector
         r.cropWidth = view.width;
         r.cropHeight = view.height;
         if (view.width == 0 || view.height == 0) continue;
-        r.quarters = float(view.height) >= kVerticalRatio * float(view.width) ? 3 : 0;
         uint32_t w = 0, h = 0;
         image(i, w, h);
         if (ReadByScript(w, h, r.text)) {
@@ -729,10 +730,9 @@ EngineStatus PpOcrEngine::Lines(const std::vector<GrayView>& images, std::vector
         line.text = r.text.text;
         line.conf = r.text.conf;
         line.chars.resize(r.text.x0.size());
-        const bool vertical = r.quarters != 0;
         for (size_t k = 0; k < r.text.x0.size(); ++k) {
-            int32_t x0 = vertical ? 0 : ToPixel(r.text.x0[k]);
-            int32_t x1 = vertical ? line.x1 : ToPixel(r.text.x1[k]);
+            int32_t x0 = ToPixel(r.text.x0[k]);
+            int32_t x1 = ToPixel(r.text.x1[k]);
             if (x0 < 0) x0 = 0;
             if (x1 > line.x1) x1 = line.x1;
             if (x0 > line.x1) x0 = line.x1;

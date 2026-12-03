@@ -455,7 +455,31 @@ private:
     Matrix lineMatrix_;
     Box pageBox_;
     uint32_t operators_ = 0;
-    bool budgetHit_ = false;
+    bool budgetHit_ = false;  // the glyph or annotation budget ran out: the page ends
+    bool spent_ = false;      // the operator budget ran out: only text and state operators run
+    bool skipped_ = false;    // a form past kMaxFormDepth, or marked content past kMaxMarkStreams
+    // Past the operator budget (RunStream), with the count held at it: true when the operator is
+    // done. Text and state operators still run to the end of the streams open, work bounded by
+    // their bytes and the glyph budget, so the text after a heavy drawing is kept; paths, painting,
+    // clips, images and forms (what a hostile page repeats) are skipped. An operator that looks a
+    // resource up (Tf, gs, BDC's properties) costs up to a dictionary's size: kMaxOperatorsPerPage
+    // more of them run, then Tf and gs are skipped and BDC opens marked content without properties.
+    RAYOPDF_NOINLINE bool Spend(Op code, const ContentLexer& lexer, const PdfValue& resources) {
+        operators_ = kMaxOperatorsPerPage;
+        spent_ = true;
+        if (code == Op::Do || code == Op::BI || (code >= Op::re && code <= Op::WStar)) return true;
+        if (code != Op::Tf && code != Op::gs && code != Op::BDC) return false;
+        if (lookups_ < kMaxOperatorsPerPage) {
+            lookups_++;
+            return false;
+        }
+        if (code == Op::BDC) {
+            const PdfSpan<PdfValue> operands = lexer.Operands();
+            const bool tagged = operands.size() >= 2 && operands[operands.size() - 2].IsName();
+            BeginMarked(tagged ? operands[operands.size() - 2].Name() : std::string_view(), nullptr, resources);
+        }
+        return true;
+    }
     Matrix pageMatrix_;  // default user space to the upright page
 
     std::vector<const Text::Font*> fontIds_;
@@ -524,6 +548,7 @@ private:
     bool needAppearances_ = false;
     uint32_t annotationsDrawn_ = 0;
     std::vector<PageLink>* links_ = nullptr;  // Run's `links`: the JSON output's, or null
+    uint32_t lookups_ = 0;  // Tf, gs and BDC run past the operator budget (Spend)
 };
 
 void Interpreter::Run(int index, AnnotationMode annotations, std::vector<PageLink>* links) {
@@ -582,7 +607,7 @@ void Interpreter::Run(int index, AnnotationMode annotations, std::vector<PageLin
     // Marked content left open at the end still applies its ActualText.
     while (!marked_.empty()) EndMarked();
     if (annotations != AnnotationMode::None) ReadAnnotations(index, annotations == AnnotationMode::All);
-    page_.limitHit = budgetHit_;
+    page_.limitHit = budgetHit_ || spent_ || skipped_;
 }
 
 void Interpreter::RunStream(std::string_view content, const PdfValue& resources, int depth) {
@@ -595,13 +620,11 @@ void Interpreter::RunStream(std::string_view content, const PdfValue& resources,
     lexer.Run([&](std::string_view op) RAYOPDF_HOT_LAMBDA {
         const char* const start = end;
         end = op.data() + op.size();
-        if (RAYOPDF_UNLIKELY(++operators_ > kMaxOperatorsPerPage)) {
-            budgetHit_ = true;
-            return false;
-        }
+        const Op code = OpOf(op);
+        // Past the operator budget only text and state operators run (Spend).
+        if (RAYOPDF_UNLIKELY(++operators_ > kMaxOperatorsPerPage) && Spend(code, lexer, resources)) return true;
         // The path, painting and graphics-state operators, most of a drawing's, here; the others
         // by Execute.
-        const Op code = OpOf(op);
         const double* n;
         switch (code) {
         case Op::Unknown:
@@ -1125,15 +1148,17 @@ void Interpreter::DoXObject(const PdfValue& resources, std::string_view name, in
     }
     if (!subtype.IsName("Form")) return;
     if (depth + 1 > kMaxFormDepth) {
-        budgetHit_ = true;
+        skipped_ = true;  // this form only: the page goes on
         return;
     }
     RunForm(xobject, entry->IsRef() ? entry->refNum : 0, resources, depth);
 }
 
 void Interpreter::RunForm(const PdfValue& xobject, uint32_t num, const PdfValue& fallbackResources, int depth) {
+    // Past the operator budget no form opens (an annotation's appearance; Do is skipped already).
+    if (spent_) return;
     if (depth + 1 > kMaxFormDepth) {
-        budgetHit_ = true;
+        skipped_ = true;
         return;
     }
     if (num != 0) {
@@ -1145,6 +1170,8 @@ void Interpreter::RunForm(const PdfValue& xobject, uint32_t num, const PdfValue&
     }
     if (formBuffers_.size() <= static_cast<size_t>(depth)) formBuffers_.resize(static_cast<size_t>(depth) + 1);
     std::string& data = formBuffers_[static_cast<size_t>(depth)];
+    // Decoded again at each placement, so each placement is charged to the document's decode
+    // budget: it bounds the bytes repeated placements decode, and so the lexing they cost.
     const StreamStatus status = doc_.StreamData(xobject, data);
     if (status == StreamStatus::Corrupt || status == StreamStatus::NotStream || status == StreamStatus::Salvaged ||
         status == StreamStatus::TooLarge)
@@ -1237,7 +1264,10 @@ uint8_t Interpreter::MarkStream() {
     if (num == 0) return kNoMarkStream;
     for (size_t i = 0; i < page_.markStreams.size(); ++i)
         if (page_.markStreams[i] == num) return static_cast<uint8_t>(i + 1);
-    if (page_.markStreams.size() >= kMaxMarkStreams) return kNoMarkStream;
+    if (page_.markStreams.size() >= kMaxMarkStreams) {
+        skipped_ = true;  // its MCIDs are lost: a tree that names them cannot be trusted
+        return kNoMarkStream;
+    }
     page_.markStreams.push_back(num);
     return static_cast<uint8_t>(page_.markStreams.size());
 }

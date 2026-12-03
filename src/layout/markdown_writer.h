@@ -41,6 +41,7 @@ struct WriteCounts {
     int links = 0;
     int footnotes = 0;
     int tables = 0;
+    int limitHits = 0;  // markups whose text passed the JSON output's budget (null)
 };
 
 // A table cell as the JSON output gives it: its place in the whole table (a table broken across

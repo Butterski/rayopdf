@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "layout/ocr_route.h"
 
+#include "layout/reading_order.h"
+
 #include "text/repair.h"
 
 #include <algorithm>
@@ -223,10 +225,45 @@ void MeasurePage(const PageData& page, uint64_t glyphs, uint64_t unreliable, Pag
     signals.broken = checks != 0;
 
     const float pageArea = page.width * page.height;
+    float largest = 0;  // the largest image's share of the page
     if (pageArea > 0) {
         float covered = 0;
-        for (const ImageBox& image : page.images) covered += Area(image);
+        for (const ImageBox& image : page.images) {
+            const float area = Area(image);
+            covered += area;
+            largest = std::max(largest, area);
+        }
         signals.coverage = std::min(1.0f, covered / pageArea);
+        largest /= pageArea;
+    }
+    // A scan, one image over kPageMinCoverage of the page, whose counted glyphs all lie at its
+    // edges, in the top or bottom running band or set sideways in the left or right one: the scan's
+    // stamps (a court's filing line, a repository's note; reading_order.cpp's scan-stamp rule), no
+    // text layer. Counted as one, the stamp would keep the scan from being read and the scan-stamp
+    // rule then remove it, leaving the page empty. Pages of several images keep their text layer:
+    // read whole, their images are drawn one over another (frames over pictures) and read worse
+    // than one by one. A second pass over the glyphs the pass above counts, on such pages only.
+    if (counted > 0 && largest >= kPageMinCoverage) {
+        const float bandLow = page.height * kRunningBand, bandHigh = page.height * (1 - kRunningBand);
+        const float sideLow = page.width * kRunningBand, sideHigh = page.width * (1 - kRunningBand);
+        bool inside = false;
+        for (int part = 0; part < 2 && !inside; ++part)
+            for (const Glyph *gp = all + (part ? skipTo : 0), *const gend = all + (part ? count : skipFrom);
+                 gp != gend && !inside; ++gp) {
+                const Glyph& g = *gp;
+                if ((g.flags & (kGlyphSpace | kGlyphDropped | kGlyphClipped | kGlyphImage)) || !(g.size >= 1.0f) ||
+                    g.textLength == 0 || size_t(g.text) + g.textLength > textSize)
+                    continue;
+                if (g.dir == 0) {
+                    const float cy = 0.5f * (g.vb + g.vt);
+                    inside = cy > bandLow && cy < bandHigh;
+                } else {
+                    const UprightBox box = GlyphPageBox(g);
+                    const float cx = 0.5f * (box.x0 + box.x1);
+                    inside = cx > sideLow && cx < sideHigh;
+                }
+            }
+        if (!inside) signals.stampChars = counted;
     }
     if (signals.visibleChars + signals.invisibleChars < kPageMinChars) {
         uint32_t shapes = 0;
@@ -247,7 +284,7 @@ void PlanPage(const PageData& page, const PageSignals& signals, OcrMode mode, Oc
     plan.replaceInvisible = false;
     plan.textLayer = false;
     if (mode == OcrMode::Off || page.images.empty()) return;
-    const uint32_t chars = signals.visibleChars + signals.invisibleChars;
+    const uint32_t chars = signals.visibleChars + signals.invisibleChars - signals.stampChars;
     plan.textLayer = chars >= kPageMinChars;
     const bool force = mode == OcrMode::Force;
     bool whole = chars < kPageMinChars && signals.coverage >= kPageMinCoverage;

@@ -625,7 +625,8 @@ struct TaggedLayout::Owner {
     uint32_t label = kNone;       // list items: their Lbl element
     bool labelContent = false;    // list items: their Lbl has marked content (glyphs or a drawn bullet)
     uint32_t list = kNone;        // list items: their list element
-    uint16_t row = 0, col = 0, rowSpan = 1, colSpan = 1;  // cells
+    uint32_t row = 0;             // cells
+    uint16_t col = 0, rowSpan = 1, colSpan = 1;  // cells
     uint32_t number = 0;          // list items: position among their list's items, from 1
     uint8_t numbering = 0;        // list items: their list's kNodeOrdered / kNodeUnordered
 };
@@ -634,7 +635,7 @@ struct TaggedLayout::TableInfo {
     uint32_t owner = 0;            // its Table owner
     uint32_t rows = 0, cols = 0;
     bool valid = true;
-    bool placed = false;           // rowPage computed
+    bool placed = false;           // rowPage, pageRows and rowCells computed
     uint32_t curRow = kNone;       // while reading: the row being filled
     uint32_t curCol = 0;
     std::vector<uint16_t> pending; // while reading: rows each column stays taken by a row span
@@ -642,6 +643,8 @@ struct TaggedLayout::TableInfo {
     std::vector<uint8_t> rowHasData; // per row: has a TD cell
     std::vector<uint32_t> cells;   // cell owners in tree order (row by row)
     std::vector<uint32_t> rowPage; // per row: the page it is written on
+    std::vector<uint32_t> pageRows;  // the rows by rowPage, in row order on each page
+    std::vector<uint32_t> rowCells;  // per row: its first cell in cells (rows + 1 entries)
 };
 
 TaggedLayout::TaggedLayout() = default;
@@ -840,7 +843,8 @@ void TaggedLayout::FindOwners() {
             t.rows++;
             t.headerRow.push_back(head[i]);
             t.rowHasData.push_back(0);
-            if (t.rows > static_cast<uint32_t>(kMaxTableRows)) t.valid = false;
+            // No row limit over the whole table: its rows are elements (kMaxStructureNodes), and
+            // each page writes only its own part, which kMaxTableRows bounds (LayOutTables).
             break;
         }
         case StructRole::TableHeader:
@@ -869,7 +873,7 @@ void TaggedLayout::FindOwners() {
             if (t.pending.size() < col + span) t.pending.resize(col + span, 0);
             for (uint32_t k = col; k < col + span; ++k) t.pending[k] = node.rowSpan;
             c.table = table[i];
-            c.row = static_cast<uint16_t>(row[i]);
+            c.row = row[i];
             c.col = static_cast<uint16_t>(col);
             c.rowSpan = node.rowSpan;
             c.colSpan = static_cast<uint16_t>(span);
@@ -919,6 +923,10 @@ void TaggedLayout::FindOwners() {
 StructureUse TaggedLayout::Prepare(std::vector<PageData>& pages, const Structure& structure) {
     structure_ = &structure;
     if (structure.use != StructureUse::Used) return structure.use;
+    // A page that stopped at a safety limit (a marked-content stream past kMaxMarkStreams, the
+    // operator or glyph budget) may lack text or marks the tree claims: fail closed.
+    for (const PageData& page : pages)
+        if (page.limitHit) return StructureUse::Broken;
     FindOwners();
     const size_t n = pages.size();
     glyphOwner_.assign(n, {});
@@ -1249,29 +1257,28 @@ void TaggedLayout::LayOutTables(PageData& page, uint32_t p) {
             for (uint32_t r = t.rows; r-- > 0;) {
                 if (t.rowPage[r] == kNone && r + 1 < t.rows) t.rowPage[r] = t.rowPage[r + 1];
             }
+            // The rows by page and each row's cells (cells come row by row), once: a page then
+            // touches only its own part, so a long table costs its size, not pages × rows.
+            t.pageRows.resize(t.rows);
+            for (uint32_t r = 0; r < t.rows; ++r) t.pageRows[r] = r;
+            std::stable_sort(t.pageRows.begin(), t.pageRows.end(),
+                             [&](uint32_t a, uint32_t b) { return t.rowPage[a] < t.rowPage[b]; });
+            t.rowCells.assign(t.rows + 1, 0);
+            for (uint32_t c : t.cells) t.rowCells[owners_[c].row + 1]++;
+            for (uint32_t r = 0; r < t.rows; ++r) t.rowCells[r + 1] += t.rowCells[r];
         }
         // This page's rows, renumbered from 0. A header row is a THead row or a row of TH cells.
         const auto header = [&](uint32_t r) { return t.headerRow[r] || !t.rowHasData[r]; };
-        std::vector<int32_t> partRow(t.rows, -1);
-        uint32_t rows = 0;
+        const auto first = std::lower_bound(t.pageRows.begin(), t.pageRows.end(), p,
+                                            [&](uint32_t r, uint32_t q) { return t.rowPage[r] < q; });
+        const auto end = std::upper_bound(first, t.pageRows.end(), p,
+                                          [&](uint32_t q, uint32_t r) { return q < t.rowPage[r]; });
+        const uint32_t rows = static_cast<uint32_t>(end - first);
+        // A part past the limit is no table (the geometric path's limit, per page): its cells are
+        // paragraphs.
+        if (rows == 0 || rows > static_cast<uint32_t>(kMaxTableRows)) continue;
         uint16_t headerRows = 0;
-        bool leading = true;
-        for (uint32_t r = 0; r < t.rows; ++r) {
-            if (t.rowPage[r] != p) continue;
-            partRow[r] = static_cast<int32_t>(rows++);
-            if (leading && header(r)) headerRows++;
-            else leading = false;
-        }
-        // Header rows a page repeats (a browser repeats THead on every page) are written once,
-        // with the rest of their row.
-        for (uint32_t c : t.cells) {
-            const Owner& o = owners_[c];
-            if (partRow[o.row] >= 0 || !header(o.row)) continue;
-            const auto at = std::lower_bound(entries.begin(), entries.end(), c,
-                                             [](const Entry& e, uint32_t owner) { return e.owner < owner; });
-            for (auto e = at; e != entries.end() && e->owner == c; ++e) page.lines[e->line].flags |= kLineTableCell;
-        }
-        if (rows == 0) continue;
+        for (auto r = first; r != end && header(*r); ++r) headerRows++;
         Table table;
         table.rows = static_cast<uint16_t>(rows);
         table.cols = static_cast<uint16_t>(t.cols);
@@ -1283,34 +1290,37 @@ void TaggedLayout::LayOutTables(PageData& page, uint32_t p) {
         float size = 0;
         uint8_t dir = 0;
         bool any = false;
-        for (uint32_t c : t.cells) {
-            const Owner& o = owners_[c];
-            if (partRow[o.row] < 0) continue;
-            TableCell cell;
-            cell.row = static_cast<uint16_t>(partRow[o.row]);
-            cell.col = o.col;
-            cell.rowSpan = static_cast<uint16_t>(std::max<uint32_t>(1, std::min<uint32_t>(o.rowSpan, rows - cell.row)));
-            cell.colSpan = o.colSpan;
-            cell.first = static_cast<uint32_t>(page.lines.size());
-            const auto at = std::lower_bound(entries.begin(), entries.end(), c,
-                                             [](const Entry& e, uint32_t owner) { return e.owner < owner; });
-            for (auto e = at; e != entries.end() && e->owner == c; ++e) {
-                Line& src = page.lines[e->line];
-                Line copy = src;
-                copy.flags = static_cast<uint16_t>(kLineTableCell |
-                                                   (src.flags & (kLineArtifact | kLineInvisible | kLineAllBold |
-                                                                 kLineAllItalic | kLineAllMono | kLineRtl)));
-                src.flags |= kLineTableCell;
-                table.x0 = Fmin(table.x0, src.u0), table.x1 = Fmax(table.x1, src.u1);
-                table.y0 = Fmin(table.y0, src.vb), table.y1 = Fmax(table.y1, src.vt);
-                if (!any) size = src.size, dir = src.dir;
-                any = true;
-                page.lines.push_back(copy);
-                lineOwner.push_back(kNoOwner);  // written by its table only
-                lineKey.push_back(UINT64_MAX);
+        for (auto r = first; r != end; ++r) {
+            const uint16_t partRow = static_cast<uint16_t>(r - first);
+            for (uint32_t k = t.rowCells[*r]; k < t.rowCells[*r + 1]; ++k) {
+                const uint32_t c = t.cells[k];
+                const Owner& o = owners_[c];
+                TableCell cell;
+                cell.row = partRow;
+                cell.col = o.col;
+                cell.rowSpan = static_cast<uint16_t>(std::max<uint32_t>(1, std::min<uint32_t>(o.rowSpan, rows - cell.row)));
+                cell.colSpan = o.colSpan;
+                cell.first = static_cast<uint32_t>(page.lines.size());
+                const auto at = std::lower_bound(entries.begin(), entries.end(), c,
+                                                 [](const Entry& e, uint32_t owner) { return e.owner < owner; });
+                for (auto e = at; e != entries.end() && e->owner == c; ++e) {
+                    Line& src = page.lines[e->line];
+                    Line copy = src;
+                    copy.flags = static_cast<uint16_t>(kLineTableCell |
+                                                       (src.flags & (kLineArtifact | kLineInvisible | kLineAllBold |
+                                                                     kLineAllItalic | kLineAllMono | kLineRtl)));
+                    src.flags |= kLineTableCell;
+                    table.x0 = Fmin(table.x0, src.u0), table.x1 = Fmax(table.x1, src.u1);
+                    table.y0 = Fmin(table.y0, src.vb), table.y1 = Fmax(table.y1, src.vt);
+                    if (!any) size = src.size, dir = src.dir;
+                    any = true;
+                    page.lines.push_back(copy);
+                    lineOwner.push_back(kNoOwner);  // written by its table only
+                    lineKey.push_back(UINT64_MAX);
+                }
+                cell.count = static_cast<uint32_t>(page.lines.size()) - cell.first;
+                page.tableCells.push_back(cell);
             }
-            cell.count = static_cast<uint32_t>(page.lines.size()) - cell.first;
-            page.tableCells.push_back(cell);
         }
         table.cellCount = static_cast<uint32_t>(page.tableCells.size()) - table.firstCell;
         table.lineCount = static_cast<uint32_t>(page.lines.size()) - table.firstLine;
@@ -1330,6 +1340,15 @@ void TaggedLayout::LayOutTables(PageData& page, uint32_t p) {
         page.lines.push_back(anchor);
         lineOwner.push_back(t.owner);
         lineKey.push_back(p);
+    }
+    // Header rows a page repeats (a browser repeats THead on every page) are written once, with
+    // the rest of their row.
+    for (const Entry& e : entries) {
+        const Owner& o = owners_[e.owner];
+        if (o.table >= tables_.size()) continue;
+        const TableInfo& t = tables_[o.table];
+        if (t.placed && t.rowPage[o.row] != p && (t.headerRow[o.row] || !t.rowHasData[o.row]))
+            page.lines[e.line].flags |= kLineTableCell;
     }
 }
 

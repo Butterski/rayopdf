@@ -1412,11 +1412,14 @@ bool Builder::Layout(std::vector<Item>& items, int depth, std::string& out) {
     if (depth > kMaxFormulaDepth) return Fail(MathStatus::TooLarge);
     if (items.empty()) return true;
     if (!Spend(items.size() * items.size() + 8)) return false;
-    const float em = EmOf(items);
-    // Matrices and cases: a tall delimiter with two rows or more between it and its partner.
+    float em = EmOf(items);
+    // Matrices and cases: a tall delimiter with two rows or more between it and its partner. Each
+    // found becomes one item and the search runs again at this depth: matrices side by side are
+    // not nested, so they do not count towards kMaxFormulaDepth.
     bool tall = false;
     for (const Item& it : items) tall = tall || (it.tall && (it.kind == Kind::Open || it.kind == Kind::Bar));
-    if (tall) {
+    while (tall) {
+        tall = false;
         std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.u0 < b.u0; });
         std::vector<RowBand> bodyRows;
         std::vector<Item> body, rest;
@@ -1458,7 +1461,10 @@ bool Builder::Layout(std::vector<Item>& items, int depth, std::string& out) {
                 if (k != i && k != close && !inside(items[k])) rest.push_back(std::move(items[k]));
             rest.push_back(std::move(m));
             items = std::move(rest);
-            return Layout(items, depth + 1, out);
+            if (!Spend(items.size() * items.size() + 8)) return false;
+            em = EmOf(items);
+            tall = true;
+            break;
         }
     }
     std::vector<RowBand>& rows = scratch_.depths[depth].rows;
@@ -3550,7 +3556,8 @@ int MarkDisplayFormulas(PageData& page) {
                     // Words ("for all", "if") only beside a row of the formula.
                     join = beside && f.u1 > box.u0 - 3 * em && f.u0 < box.u1 + 3 * em;
                 }
-                if (!join) continue;
+                // A join past kMaxFormulaGlyphs would fail the whole display: the next starts here.
+                if (!join || box.glyphs + f.glyphs > kMaxFormulaGlyphs) continue;
                 region[i] = static_cast<int32_t>(regions.size());
                 members.push_back(static_cast<uint32_t>(i));
                 box.u0 = Fmin(box.u0, f.u0), box.u1 = Fmax(box.u1, f.u1);

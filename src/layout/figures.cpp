@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "layout/figures.h"
+#include "layout/lines.h"
 
 #include "common/minmax.h"
 #include "common/per_thread.h"
@@ -8,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -386,16 +388,32 @@ void FigureRegions(PageData& page, std::vector<FigureRegion>& regions) {
 }
 
 void MarkFigureText(PageData& page) {
-    // Only a page with a figure's caption ("Figure 3", "Fig. 2", "FIG. 1") is searched: its text
-    // matters where it stands among prose, and the search costs a pass over the drawing's cells.
+    // Only a page with a figure's caption is searched: its text matters where it stands among
+    // prose, and the search costs a pass over the drawing's cells. A caption's line starts with
+    // "fig" ("Figure 3", "Fig. 2", "FIG. 1"), or with another figure label IsCaption reads
+    // ("Chart 4", "Exhibit 1", "Graph 2", "Diagram 5"; a table's is no figure's), whose text is
+    // built only when its first three letters are a label's.
     bool captioned = false;
+    std::string text;
     for (size_t i = 0; i < page.lines.size() && !captioned; ++i) {
         const Line& l = page.lines[i];
         if (l.dir != 0 || l.count < 3) continue;
-        captioned = true;
-        for (uint32_t k = 0; k < 3 && captioned; ++k) {
+        // The first three letters, one at a time: most lines' first letter starts no label.
+        char head[3] = {};
+        uint32_t k = 0;
+        for (; k < 3; ++k) {
             const std::string_view t = page.GlyphText(page.glyphs[page.lineGlyphs[l.first + k]]);
-            captioned = t.size() == 1 && (t[0] | 0x20) == "fig"[k];
+            if (t.size() != 1) break;
+            head[k] = static_cast<char>(t[0] | 0x20);
+            if (k == 0 && head[0] != 'f' && head[0] != 'c' && head[0] != 'e' && head[0] != 'g' && head[0] != 'd') break;
+        }
+        if (k < 3) continue;
+        const std::string_view first(head, 3);
+        if (first == "fig") {
+            captioned = true;
+        } else if (first == "cha" || first == "exh" || first == "gra" || first == "dia") {
+            LineText(page, l, text);
+            captioned = IsCaption(text);
         }
     }
     if (!captioned) return;

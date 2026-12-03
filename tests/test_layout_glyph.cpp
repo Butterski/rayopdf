@@ -291,7 +291,8 @@ std::string ShowWords(int line) {
 }
 
 // One page of `lines` lines of bar words in font /F1 of `kind`, its codes without Unicode
-// (/Differences names glyph1-glyph4 that mean nothing). `extra` is added to the content.
+// (/Differences names glyph1-glyph4 that mean nothing); /F3 is a second font object like it.
+// `extra` is added to the content.
 std::string MakeDocument(Kind kind, int lines, const std::string& extra = "", const std::string& toUnicode = "") {
     Test::PdfBuilder b;
     const int catalog = b.Reserve();
@@ -330,13 +331,15 @@ std::string MakeDocument(Kind kind, int lines, const std::string& extra = "", co
         font += " /FontDescriptor " + std::to_string(b.Add("<< " + descriptor + " " + file + " >>")) + " 0 R >>";
     }
     const int fontObject = b.Add(font);
+    const int twinObject = b.Add(font);
     std::string content = "BT /F1 20 Tf 72 720 Td\n";
     for (int l = 0; l < lines; ++l) content += ShowWords(l) + " Tj 0 -30 Td\n";
     content += "ET\n" + extra;
     const int stream = b.AddFlateStream("", content);
     const int page = b.Add("<< /Type /Page /Parent " + std::to_string(pages) +
                            " 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 " + std::to_string(fontObject) +
-                           " 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents " +
+                           " 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F3 " +
+                           std::to_string(twinObject) + " 0 R >> >> /Contents " +
                            std::to_string(stream) + " 0 R >>");
     b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R >>");
     b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
@@ -556,6 +559,26 @@ void TestSymbols() {
     Mode("ok");
 }
 
+void TestWrongFonts() {
+    // Two fonts whose ToUnicode maps their bars to consonants, a page of each in turn: each alone
+    // leaves the page's vowel check failing, yet each font's own text reads right once replaced, so
+    // both are accepted.
+    Mode("glyphs");
+    const std::string cmap =
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00> <FF> "
+        "endcodespacerange 5 beginbfchar <01> <0078> <02> <007A> <03> <0071> <04> <006B> <20> <0020> endbfchar "
+        "endcmap CMapName currentdict /CMap defineresource pop end end";
+    std::string text;
+    for (int l = 0; l < 16; ++l)
+        text += std::string("BT /F") + (l % 2 ? "3" : "1") + " 20 Tf 72 " + std::to_string(740 - 28 * l) + " Td " +
+                ShowWords(l / 2) + " Tj ET\n";
+    ConvertReport report;
+    const std::string md = ConvertWith(MakeDocument(Kind::Type3, 0, text, cmap), kMock, report);
+    Show("wrong fonts", md);
+    RAYOPDF_CHECK(Contains(md, ReadWords(0)) && report.ocrGlyphFonts == 2, 1365);
+    Mode("ok");
+}
+
 void TestVectorText() {
     // 400 glyph-sized filled curves in rows and no text: painted and recognised as a page.
     std::string content = "0 g\n";
@@ -595,6 +618,7 @@ int main() {
     TestRecovery();
     TestActualText();
     TestSymbols();
+    TestWrongFonts();
     TestVectorText();
     std::printf("layout glyph tests passed\n");
     return 0;

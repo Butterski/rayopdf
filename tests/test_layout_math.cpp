@@ -16,7 +16,8 @@
 // cases, a radical over a fraction, \Re, lim inf and arg max, readings by spacing ("..." and
 // \ldots, \setminus and \backslash, \tfrac), neighbours in a row (a fraction after a subscript,
 // \neq, a small radical, two operators' limits, Symbol's φ, MnSymbol's ○, a base outweighed by its
-// subscript). Exit codes 1550-1599, 2202-2249 and 2350-2386.
+// subscript), matrices side by side, a derivation past kMaxFormulaGlyphs split in two displays.
+// Exit codes 1550-1599, 2202-2249 and 2350-2388.
 #include "check.h"
 
 #include "common/utf8.h"
@@ -285,6 +286,31 @@ void TestMatrices() {
         f.Add("0", 8, -7, 10, kText);
         f.Add("y", 24, -7);
         Expect(f.Latex(), "f=\\begin{cases}1&x\\\\0&y\\end{cases}", 1565);
+    }
+    {
+        // Sixteen such matrices side by side: none holds another, so none counts towards
+        // kMaxFormulaDepth (each used to raise the depth of the whole formula, failing it).
+        Formula f;
+        for (int k = 0; k < 16; ++k) {
+            const float u = 40.0f * k;
+            f.Add("\xE2\x8E\x9B", u, 10, 10, kExtension);
+            f.Add("\xE2\x8E\x9C", u, 4, 10, kExtension);
+            f.Add("\xE2\x8E\x9D", u, -2, 10, kExtension);
+            f.Add("a", u + 8, 5);
+            f.Add("b", u + 20, 5);
+            f.Add("c", u + 8, -7);
+            f.Add("d", u + 20, -7);
+            f.Add("\xE2\x8E\x9E", u + 30, 10, 10, kExtension);
+            f.Add("\xE2\x8E\x9F", u + 30, 4, 10, kExtension);
+            f.Add("\xE2\x8E\xA0", u + 30, -2, 10, kExtension);
+        }
+        const std::string got = f.Latex(true);
+        size_t count = 0;
+        for (size_t at = got.find("\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}"); at != std::string::npos;
+             at = got.find("\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}", at + 1))
+            ++count;
+        if (count != 16) std::fprintf(stderr, "code 2387: got \"%s\"\n", got.c_str());
+        RAYOPDF_CHECK(count == 16, 2387);
     }
 }
 
@@ -620,6 +646,23 @@ void TestPages() {
     big.glyphs[0].u1 = 72 + 5.3f;
     PrepareMathGlyphs(big);
     RAYOPDF_CHECK(big.glyphs[0].v > 685 && big.glyphs[0].v < 687, 2362);
+    {
+        // A derivation of 24 lines of 45 math glyphs (1080, past kMaxFormulaGlyphs): the display
+        // stops growing at the limit and the next starts there, two displays rather than one
+        // that fails whole and is written as a flat paragraph.
+        PageData long_;
+        long_.number = 1;
+        long_.width = 612;
+        long_.height = 792;
+        long_.fontMath = {kText, kItalic};
+        for (int line = 0; line < 24; ++line)
+            AddText(long_, std::string(45, 'x'), 150, 720 - 15.0f * line, 10, 1);
+        const std::string md = Convert({long_}, MathMode::Latex);
+        size_t displays = 0;
+        for (size_t at = md.find("$$"); at != std::string::npos; at = md.find("$$", at + 2)) ++displays;
+        if (displays != 4) std::fprintf(stderr, "code 2388: got\n%s\n", md.c_str());
+        RAYOPDF_CHECK(displays == 4, 2388);  // two blocks, each opened and closed
+    }
 }
 
 // \binom, \overset / \underset and \overbrace / \underbrace, each with a case that keeps the

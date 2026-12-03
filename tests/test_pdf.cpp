@@ -938,6 +938,50 @@ void TestStreams() {
     RAYOPDF_CHECK(doc->Resolve(ref).IsNull() && doc->StreamData(ref, out) == StreamStatus::NotStream, 240);
 }
 
+// The decode budget grows with the input (Document::DecodeBudget): three 1 MiB streams of stored
+// (incompressible) Flate data all decode under a base of 2.5 MiB, as kDecodeBudgetRatio times the
+// 3 MiB file allows, where a fixed budget refused the third; a small file stays at the base, so
+// a bomb's 1.3 MB still runs it out (cut, then refused, each counted).
+void TestDecodeBudget() {
+    Document::SetDecodeBudgetBaseForTests((size_t(5) << 20) / 2);
+    PdfBuilder b;
+    const int catalog = b.Reserve();
+    const int pages = b.Reserve();
+    std::vector<std::string> data;
+    std::vector<int> streams;
+    for (uint32_t i = 0; i < 3; i++) {
+        data.push_back(Noise(size_t(1) << 20, 40 + i));
+        streams.push_back(b.AddFlateStream("", data.back()));
+    }
+    const int page = b.Add("<< /Type /Page /Parent 2 0 R >>");
+    b.Set(catalog, "<< /Type /Catalog /Pages 2 0 R >>");
+    b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] >>");
+    const auto doc = OpenOk(b.Build(catalog), 282);
+    std::string out;
+    PdfValue ref;
+    ref.type = PdfValue::Type::Ref;
+    for (size_t i = 0; i < streams.size(); i++) {
+        ref.refNum = static_cast<uint32_t>(streams[i]);
+        RAYOPDF_CHECK(doc->StreamData(ref, out) == StreamStatus::Ok && out == data[i], 282);
+    }
+    RAYOPDF_CHECK(doc->Report().limitHits == 0, 282);
+
+    Document::SetDecodeBudgetBaseForTests(size_t(1) << 20);
+    PdfBuilder s;
+    const int root = s.Reserve();
+    const int kids = s.Reserve();
+    const int bomb = s.AddStream("/Filter /FlateDecode", DeflateZeros(5000));
+    const int leaf = s.Add("<< /Type /Page /Parent 2 0 R >>");
+    s.Set(root, "<< /Type /Catalog /Pages 2 0 R >>");
+    s.Set(kids, "<< /Type /Pages /Kids [" + std::to_string(leaf) + " 0 R] >>");
+    const auto small = OpenOk(s.Build(root), 283);
+    ref.refNum = static_cast<uint32_t>(bomb);
+    RAYOPDF_CHECK(small->StreamData(ref, out) == StreamStatus::TooLarge && out.size() == size_t(1) << 20, 283);
+    RAYOPDF_CHECK(small->StreamData(ref, out) != StreamStatus::Ok && out.empty(), 283);
+    RAYOPDF_CHECK(small->Report().limitHits == 2, 283);
+    Document::SetDecodeBudgetBaseForTests(0);
+}
+
 // Document::StreamReader against StreamData: the same bytes, status and report counts, however the
 // reader is read (to its end, twice, one piece and then dropped, or not read at all).
 void TestStreamReader() {
@@ -1581,6 +1625,7 @@ int main() {
     TestPrevChain();
     TestGarbageAndRepair();
     TestStreams();
+    TestDecodeBudget();
     TestStreamReader();
     TestStreamView();
     TestNesting();

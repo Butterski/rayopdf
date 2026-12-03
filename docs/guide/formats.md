@@ -58,7 +58,10 @@ RayoPDF never drops text silently. Where something could not be read, a comment 
 | `<!-- rayopdf: this PDF is an XFA form; its fields are not read -->` | At the start of the output (after the comment of a repaired file), for an XFA form whose fields live only in its XFA data: its catalog asks a viewer to render it from XFA (`/NeedsRendering`), or no form-field widget stands on the converted pages. Not with `--annotations=links` or `none`. |
 | `<!-- rayopdf: image on page N not extracted (NAME) -->` | An image that could not be written. |
 
-The [report record](#the-report-record) counts the same cases, all but the XFA form.
+The [report record](#the-report-record) counts the same cases, all but the XFA form. It also
+counts the safety limits a hostile or extreme file reaches (`limit_hits`), which have no comment:
+past a page's operator budget, for example, its text is still read but its drawings and images
+are skipped.
 
 ## Page markers and front matter
 
@@ -120,7 +123,7 @@ Top level:
 | `pages` | One object a converted page: `page` (its number in the file, from 1), `width` and `height` in points, `label` when the PDF has page labels: the number printed on the page as the PDF defines it (`iv`, `A-7`, `Index`), and `links` when the page has link annotations: one object a link in the page's order, its `box` (`[x0,y0,x1,y1]`, as in `boxes`) and either `uri` (a web link) or `page` (an internal link: the page it leads to, also outside `--pages`; `null` when it leads to none). `--annotations=none` reads no links. |
 | `outline` | Only when the PDF has an outline (bookmarks): one `{"level","title","page"}` an entry, depth first, `level` 1 for the top level, `page` the page its destination leads to (`null` when it leads to none). Entries outside `--pages` are listed too. |
 | `fields` | Only when the PDF has form fields with a widget on a converted page, and only with `--annotations=all` (the default): one object a field, in the order of the form's field tree: `name` (its full name, the partial names joined with `.`), `type` (`text`, `checkbox`, `radio`, `choice`, `signature`, `button`), `value` (`null` when it has none, and always for passwords, signatures and pushbuttons; a check box's `true` or `false`; a radio group's chosen option; a choice field's selection, a list when several are selected), `page` and `box` (`[x0,y0,x1,y1]`, its first widget on a converted page), `read_only` and `required`. |
-| `annotations` | Only when a converted page has markup annotations shown on screen, and only with `--annotations=all` (the default): one object an annotation, page by page in the page's order: `page`, `type` (`highlight`, `underline`, `strikeout`, `squiggly`, `note` for a comment or `freetext`), `boxes` (`[[x0,y0,x1,y1],...]`, each quad's bounding box, or its rectangle when it has no quads), `contents` (its comment), `author`, `date` (as `metadata`'s dates) and, for the four text markups, `text`: the page's text whose glyph centres fall in its boxes, in reading order. A value the annotation lacks is `null`. These annotations do not change the Markdown. |
+| `annotations` | Only when a converted page has markup annotations shown on screen, and only with `--annotations=all` (the default): one object an annotation, page by page in the page's order: `page`, `type` (`highlight`, `underline`, `strikeout`, `squiggly`, `note` for a comment or `freetext`), `boxes` (`[[x0,y0,x1,y1],...]`, each quad's bounding box, or its rectangle when it has no quads), `contents` (its comment), `author`, `date` (as `metadata`'s dates) and, for the four text markups, `text`: the page's text whose glyph centres fall in its boxes, in reading order (`null` past a document-wide work budget that only hostile files reach, counted in `limit_hits`). A value the annotation lacks is `null`. These annotations do not change the Markdown. |
 | `blocks` | The content, in reading order. |
 
 Every block has, in this order:
@@ -295,7 +298,7 @@ that follow explain the output:
 | `pages_without_text` | Pages without a text layer. Each has a comment in the output; install the [OCR add-on](ocr.md). `ocr_addon_missing` is `true` when the add-on was needed and not found. |
 | `ocr_pages_routed`, `ocr_pages`, `ocr_failures`, `ocr_tables` | Pages sent to the OCR add-on, pages it read, pages it failed on, and images it read as tables. |
 | `glyphs`, `unmapped_glyphs` | Glyphs on the pages, and glyphs whose font maps them to no text. Many unmapped glyphs mean missing or wrong text; the add-on reads their shapes. |
-| `repaired`, `broken_objects`, `failed_streams`, `content_errors`, `limit_hits` | The file was damaged, or a safety limit was reached; the output starts with a comment. |
+| `repaired`, `broken_objects`, `failed_streams`, `content_errors`, `limit_hits` | The file was damaged (the output starts with a comment), or a safety limit was reached (no comment; text may be missing). |
 | `images`, `images_skipped` | Images written, and images not written (undecodable, too small, or decoration). |
 | `structure` | `used` when a tagged PDF's structure tree decided the blocks; other values (`none`, `broken`, `role-cycle`, `coverage`, `generic`, `order`) mean layout analysis did. |
 | `exact` | Whether the RayoMD source of the PDF was used ([command-line guide](cli.md#pdfs-made-by-rayomd)). |

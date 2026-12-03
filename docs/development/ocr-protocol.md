@@ -112,8 +112,8 @@ The handshake must arrive within 30 s (models are loaded before it).
 
 - `id`: an unsigned integer, counted from 1 per add-on process; the response carries it back.
 - `op`: `page` = detect and recognise the text of one image; `lines` = recognise given line
-  images with the tier's recogniser, never a first pass (glyph-shape recovery, plan Phase C);
-  `quit` = answer, then exit 0.
+  images with the tier's recogniser, never a first pass (glyph-shape recovery, plan Phase C),
+  each read as drawn and never turned, however narrow; `quit` = answer, then exit 0.
 - Pixels: 8-bit gray (`channels` is always 1), rows top to bottom, no padding. `page`: `width` x
   `height` pixels. `lines`: the line images of `lines`, concatenated; `width` and `height` are 0.
 - `dpi`: the resolution of the pixels (0 when unknown), so that the engine can scale them. The

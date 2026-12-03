@@ -64,7 +64,7 @@ struct OutputSettings {
 // (each with its glyphs, shapes and links filled). Appends to `markdown`; adds to the counters of
 // `report` that these stages own (pagesWithoutText, hiddenGlyphs, headings, paragraphs, listItems,
 // codeBlocks, tables, links, footnotes, images, imagesSkipped, imagesMaskDropped,
-// headerFooterLines, contentErrors
+// headerFooterLines, contentErrors, limitHits
 // from the pages, structure). `images` null (tests) places no images; `structure` (ReadStructure),
 // when it passes the checks, decides blocks and order instead of the geometry. `math` Latex marks
 // display formulas (layout/math.h) and has the writer write formulas as LaTeX. The page-local

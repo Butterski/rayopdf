@@ -44,6 +44,8 @@ enum : uint8_t {
 struct PageSignals {
     uint32_t visibleChars = 0;    // non-space glyphs BuildLines would keep, drawn visibly
     uint32_t invisibleChars = 0;  // ... drawn invisibly (an OCR layer)
+    uint32_t stampChars = 0;      // ... of them, at the edges of an image-only page (a scan's stamps):
+                                  // no text layer
     float coverage = 0;           // image area over page area, summed over placements, at most 1
     bool broken = false;          // the text layer fails a broken-text check
     bool vectorText = false;      // many glyph-sized filled curves, little text

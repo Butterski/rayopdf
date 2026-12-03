@@ -1186,6 +1186,103 @@ void TestHtml() {
     RAYOPDF_CHECK(Contains(script, "<p>Please <a>click</a> here.</p>") && !Contains(script, "javascript"), 2679);
 }
 
+// A one-page PDF showing `content` with Helvetica as /F1 and the Form XObjects `forms` as /X0,
+// /X1, ... in the page's resources (the forms have none of their own: they draw with the page's).
+std::string FormsPdf(const std::string& content, const std::vector<std::string>& forms) {
+    Test::PdfBuilder b;
+    const int root = b.Reserve();
+    const int tree = b.Reserve();
+    std::string xobjects;
+    for (size_t i = 0; i < forms.size(); ++i)
+        xobjects += "/X" + std::to_string(i) + " " +
+                    std::to_string(b.AddFlateStream("/Type /XObject /Subtype /Form /BBox [0 0 612 792]", forms[i])) +
+                    " 0 R ";
+    const int stream = b.AddFlateStream("", content);
+    const int page = b.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type "
+                           "/Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << " + xobjects + ">> >> "
+                           "/Contents " + std::to_string(stream) + " 0 R >>");
+    b.Set(root, "<< /Type /Catalog /Pages 2 0 R >>");
+    b.Set(tree, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
+    return b.Build(root);
+}
+
+std::string ConvertReported(const std::string& pdf, ConvertReport& report) {
+    std::unique_ptr<Document> document;
+    RAYOPDF_CHECK(Document::Open(pdf, "", document) == OpenStatus::Ok, 2039);
+    ConvertOptions options;
+    options.ocr.mode = OcrMode::Off;
+    std::string out;
+    Convert(*document, options, out, report);
+    return out;
+}
+
+// Interpreter limits keep the text and reach the report (ConvertReport::limitHits, `--report`'s
+// limit_hits). Past the operator budget only text and state operators run: a figure of 4.3 Mi
+// path operators (/X0 places /X1 700 times, 2,048 strokes each) leaves the sentence after it,
+// where the budget ended the page before. A form past kMaxFormDepth is skipped, not the rest of
+// the page. Marked content in a 255th form (past kMaxMarkStreams) keeps its text and counts.
+void TestLimitsReported() {
+    std::string strokes, places;
+    for (int i = 0; i < 2048; ++i) strokes += "0 0 m 1 1 l S\n";
+    for (int i = 0; i < 700; ++i) places += "/X1 Do\n";
+    const std::string sentence = " BT /F1 12 Tf 72 700 Td (After the figure.) Tj ET";
+    ConvertReport report;
+    const std::string figure = ConvertReported(FormsPdf("/X0 Do" + sentence, {places, strokes}), report);
+    Show("operator budget", figure);
+    RAYOPDF_CHECK(Contains(figure, "After the figure.") && report.limitHits == 1, 2040);
+
+    std::vector<std::string> nested;
+    for (int i = 0; i < 44; ++i) nested.push_back("/X" + std::to_string(i + 1) + " Do");
+    nested.push_back("BT /F1 12 Tf 72 600 Td (Too deep.) Tj ET");
+    const std::string deep = ConvertReported(FormsPdf("/X0 Do" + sentence, nested), report);
+    Show("form depth", deep);
+    RAYOPDF_CHECK(Contains(deep, "After the figure.") && !Contains(deep, "Too deep.") && report.limitHits == 1, 2041);
+
+    std::vector<std::string> marked;
+    std::string places255;
+    for (int i = 0; i < 255; ++i) {
+        // Five columns of 51 lines.
+        marked.push_back("/P << /MCID 0 >> BDC BT /F1 10 Tf " + std::to_string(40 + 110 * (i / 51)) + " " +
+                         std::to_string(760 - 14 * (i % 51)) + " Td (Form " + std::to_string(i) + ") Tj ET EMC");
+        places255 += "/X" + std::to_string(i) + " Do\n";
+    }
+    const std::string many = ConvertReported(FormsPdf(places255, marked), report);
+    RAYOPDF_CHECK(Contains(many, "Form 254") && report.limitHits == 1, 2042);
+}
+
+// The JSON output's markup text (MarkedText) is bounded over the document: each markup is charged
+// its page's glyphs times its boxes, and past kMarkedTextTests (2^27) its text is null and counted.
+// 800 highlights of 64 boxes over about 8,000 glyphs ask for 4 x 10^8 tests: the first get their
+// text, the last are null, each counted as a limit hit.
+std::vector<PageData> MarkedPage() {
+    std::vector<PageData> pages{NewPage(1)};
+    PageData& page = pages[0];
+    const std::string words = "words that a reader marks with a highlight on line ";
+    for (int line = 0; line < 80; ++line)
+        AddText(page, words + words + std::to_string(line), 72, 700 - 7.5f * float(line), 6);
+    page.markupBoxes.push_back(MarkupBox{0, 0, 612, 792});
+    for (int i = 1; i < 64; ++i) page.markupBoxes.push_back(MarkupBox{0, 0, 1, 1});
+    for (int i = 0; i < 800; ++i) {
+        MarkupArea m;
+        m.boxCount = 64;
+        page.markups.push_back(m);
+    }
+    return pages;
+}
+
+void TestMarkedTextBudget() {
+    std::vector<PageData> pages = MarkedPage();
+    std::string json;
+    ConvertReport report;
+    std::vector<PageTextQuality> quality(pages.size());
+    const OutputSettings output = JsonSettings(JsonDetail::Blocks);
+    ConvertPages(pages, quality, {}, false, json, report, nullptr, nullptr, MathMode::Unicode, nullptr, nullptr, &output);
+    const int nulls = Count(json, "\"text\":null");
+    RAYOPDF_CHECK(Contains(json, "\"text\":\"words that a reader marks") && nulls > 0 && nulls < 800 &&
+                      report.limitHits == nulls,
+                  2043);
+}
+
 } // namespace
 
 int main() {
@@ -1211,6 +1308,8 @@ int main() {
     TestRoles();
     TestText();
     TestHtml();
+    TestLimitsReported();
+    TestMarkedTextBudget();
     std::puts("layout output tests passed");
     return 0;
 }

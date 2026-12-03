@@ -2930,7 +2930,9 @@ void Detector::SplitColumnsByText(Grid& g, const std::vector<LevelLabel>* levels
         parent.push_back(c);
         oldBoundary.push_back(c + 1);
     }
-    if (xs.size() == g.xs.size()) return;
+    // The guards above count the boundaries so far, and every old one follows: past the bound
+    // the grid keeps the columns it had.
+    if (xs.size() == g.xs.size() || xs.size() > size_t(kMaxTableCols) + 1) return;
     const int n = static_cast<int>(xs.size()) - 1;
     std::vector<uint8_t> vb(static_cast<size_t>(rows) * static_cast<size_t>(n + 1), 1), hb(static_cast<size_t>(rows + 1) * static_cast<size_t>(n));
     for (int r = 0; r < rows; ++r)
@@ -3317,7 +3319,14 @@ void Detector::BoxGrids() {
 }
 
 void Detector::Lattices() {
-    if (h_.size() > kMaxTableEdges || v_.size() > kMaxTableEdges) return;
+    if (h_.size() > kMaxTableEdges) return;
+    // Too many verticals for lattices (ticks of a chart): the horizontals may still rule a table
+    // of their own (RuleStacks).
+    if (v_.size() > kMaxTableEdges) {
+        for (const Edge& e : h_)
+            if (e.b - e.a >= kMinRule) rules_.push_back(e);
+        return;
+    }
     const size_t nh = h_.size(), nv = v_.size();
     std::vector<int32_t> parent(nh + nv);
     for (size_t i = 0; i < parent.size(); ++i) parent[i] = static_cast<int32_t>(i);

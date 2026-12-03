@@ -8,7 +8,8 @@ namespace RayoPdf::Layout {
 
 // edge_rows: 60 trees, 1740 nodes, 23 features; eval/models/edge_rows.json SHA-256
 // 0ed56dba92363009212fb14de3600309887a69f3ca7f6595df84f47358aa6e83, LightGBM 4.7.0, training selection SHA-256
-// bc2eca286ca201ecec4f5c61480d6c1e9dbe76ed9bf26857e356854daca961b0.
+// bc2eca286ca201ecec4f5c61480d6c1e9dbe76ed9bf26857e356854daca961b0, features written by the rayopdf binary of SHA-256
+// 47fc76055dea66eea2e4dc13401306b3db58b41db571256d241328bfb6f27560.
 namespace {
 
 constexpr TreeNode kEdgeRowNodes[] = {

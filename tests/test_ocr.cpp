@@ -231,7 +231,6 @@ void TestEngine() {
                again[i].chars.size() == lines[i].chars.size();
     }
     RAYOPDF_CHECK(same, 1276);
-
     // A line image of height 48 is read as it is: 16 black columns, 16 white, 16 gray 64, then white
     // up to 320 (no padding) -> "c", blank, "b".
     std::vector<uint8_t> line(size_t(320) * 48, 255);
@@ -245,6 +244,15 @@ void TestEngine() {
                       reads[0].y1 == 48 && reads[0].chars.size() == 2 && reads[0].chars[0].x0 == 0 &&
                       reads[0].chars[1].x1 == 48,
                   1278);
+    // A line image narrower than tall (one glyph between the core's margins: 24 x 48, its ink in
+    // columns 8-15) is read as drawn, not turned a quarter as a tall crop of a page is: its one
+    // character spans its ink's columns.
+    std::vector<uint8_t> narrow(size_t(24) * 48, 255);
+    for (uint32_t y = 0; y < 48; ++y)
+        for (uint32_t x = 8; x < 16; ++x) narrow[size_t(y) * 24 + x] = 0;
+    RAYOPDF_CHECK(engine.Lines({GrayView{narrow.data(), 24, 48}}, reads) == EngineStatus::Ok && reads[0].text == "c" &&
+                      reads[0].chars.size() == 1 && reads[0].chars[0].x0 == 8 && reads[0].chars[0].x1 == 16,
+                  1525);
     // Empty images and runtime failures.
     RAYOPDF_CHECK(engine.Page(GrayView{nullptr, 0, 0}, 0, lines) == EngineStatus::Ok && lines.empty() &&
                       engine.Lines({GrayView{nullptr, 0, 5}}, reads) == EngineStatus::Ok && reads[0].text.empty(),

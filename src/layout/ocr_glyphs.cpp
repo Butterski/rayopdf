@@ -195,6 +195,50 @@ bool WholeFont(const FontStats& s) {
            (s.wordLetters >= kWholeMinWordLetters && s.wordVowels * 4 < s.wordLetters);
 }
 
+// A font's own text on the candidate pages as it stands, counted as CountFonts counts it; a word
+// ends where the font's glyphs stop following each other (a space or another font between them).
+FontStats CandidateStats(const std::vector<PageData>& pages, const FontWork& w, const std::vector<uint8_t>& isCandidate) {
+    FontStats s;
+    uint32_t word = 0, vowels = 0, lastPage = UINT32_MAX, lastGlyph = UINT32_MAX;
+    const auto endWord = [&] {
+        if (word >= 3 && word <= 20) s.wordLetters += word, s.wordVowels += vowels;
+        word = vowels = 0;
+    };
+    for (const Use& use : w.uses) {
+        if (!isCandidate[use.page]) continue;
+        if (use.page != lastPage || use.glyph != lastGlyph + 1) endWord();
+        lastPage = use.page, lastGlyph = use.glyph;
+        const PageData& page = pages[use.page];
+        const Glyph& g = page.glyphs[use.glyph];
+        if (g.flags & kGlyphSpace) {
+            endWord();
+            continue;
+        }
+        if ((g.flags & kSkipped) || !(g.size >= 1.0f)) continue;
+        s.glyphs++;
+        if (g.flags & (kGlyphUnmapped | kGlyphGuessed)) s.unreliable++;
+        bool junk = false;
+        const std::string_view text = page.GlyphText(g);
+        size_t at = 0, length = 0;
+        uint32_t cp = 0;
+        while (Utf8::Decode(text, at, cp, length)) {
+            at += length;
+            junk = junk || Text::Repair::IsJunk(cp);
+            if (!LatinLetter(cp)) {
+                endWord();
+                continue;
+            }
+            s.latin++;
+            if (cp >= 0xC0) s.accented++;
+            word++;
+            if (Vowel(cp)) vowels++;
+        }
+        if (junk) s.junkGlyphs++;
+    }
+    endWord();
+    return s;
+}
+
 // One glyph drawn on its own canvas, and where its ink is.
 struct Cell {
     std::string pixels;           // `height` rows of `width`
@@ -918,13 +962,16 @@ OcrStatus RecoverGlyphShapes(const Document& document, Text::FontCache& fonts, O
         if (!w.words) DropIsolatedLetters(pages, w);
 
         // Acceptance on the candidate pages: fewer failed checks, or as many with less junk or
-        // fewer unreliable codes and no new check.
+        // fewer unreliable codes and no new check; or no more checks, none new, and the font's own
+        // text judged wrong as a whole before and right after (one of several wrongly mapped fonts
+        // on a page cannot clear a page check alone, nor can the rest once one has).
         uint32_t checksBefore = 0, checksAfter = 0, junkBefore = 0, junkAfter = 0;
         uint64_t unreliableBefore = 0, unreliableAfter = 0;
         uint8_t firedBefore = 0, firedAfter = 0;
         std::vector<std::pair<uint32_t, Glyph>> saved;
         std::vector<size_t> textSizes, savedStart;
         std::vector<uint32_t> fixed;
+        const bool wholeBefore = WholeFont(CandidateStats(pages, w, isCandidate));
         uint64_t replaced = 0;
         for (uint32_t p : w.candidatePages) {
             const PageTextQuality q = p < quality.size() ? quality[p] : PageTextQuality();
@@ -943,7 +990,9 @@ OcrStatus RecoverGlyphShapes(const Document& document, Text::FontCache& fonts, O
         }
         const bool better = checksAfter < checksBefore ||
                             (checksAfter == checksBefore && (firedAfter & ~firedBefore) == 0 &&
-                             (junkAfter < junkBefore || unreliableAfter < unreliableBefore));
+                             (junkAfter < junkBefore || unreliableAfter < unreliableBefore)) ||
+                            (checksAfter <= checksBefore && (firedAfter & ~firedBefore) == 0 && wholeBefore &&
+                             !WholeFont(CandidateStats(pages, w, isCandidate)));
         if (!better) {
             // Back as it was, last page first.
             for (size_t i = w.candidatePages.size(); i > 0; --i) {

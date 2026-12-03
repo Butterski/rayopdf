@@ -1862,13 +1862,13 @@
  "metrics": {
   "dev_binary_logloss": 0.145687,
   "dev_furniture": 7106,
-  "dev_kept_f1_at_tau": 0.714967,
+  "dev_kept_f1_at_tau": 0.726343,
   "dev_kept_f1_at_tau_precision": 0.662777,
   "dev_kept_precision_at_tau_precision": 0.901587,
   "dev_kept_recall_at_tau_precision": 0.523985,
   "dev_rows": 14816,
   "dev_rules_f1": 0.874048,
-  "dev_rules_plus_model_f1": 0.894221,
+  "dev_rules_plus_model_f1": 0.893642,
   "dev_rules_plus_model_f1_at_tau_precision": 0.893535,
   "train_furniture": 21602,
   "train_rows": 47484
@@ -1895,8 +1895,19 @@
  "schema": 1,
  "selection_sha256": "bc2eca286ca201ecec4f5c61480d6c1e9dbe76ed9bf26857e356854daca961b0",
  "size_limit": 1.6,
- "tau": 0.5,
+ "tau": 0.44,
  "tau_precision": 0.795,
+ "training_data": {
+  "extractor_sha256": "47fc76055dea66eea2e4dc13401306b3db58b41db571256d241328bfb6f27560",
+  "features_sha256": {
+   "dev": "e2b4aebe63d142f0b66f853fb269c7f23b5fa5e15aa0f9d4052895a7efe78102",
+   "train": "ecff4688894b06e3590924442ebe84b0c2b33b084af9abbc50e9e428cccfb894"
+  },
+  "pages": {
+   "dev": 6489,
+   "train": 20000
+  }
+ },
  "versions": {
   "pip": {
    "lightgbm": "4.7.0",

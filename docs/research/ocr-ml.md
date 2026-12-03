@@ -13,7 +13,7 @@ Conventions: **[CLAIM]** marks a vendor or author claim that has not been indepe
 - **Detection is cheap and well understood.** Docling's broken-text-layer check runs in under 1 ms per page ([PR #4654](https://github.com/docling-project/docling/pull/4654)). MinerU, OCRmyPDF, marker and pymupdf4llm publish their concrete signals and thresholds (§1.2).
 - **ML layout gives the most benefit for tables, not reading order.** On [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench) (200 PDFs), the rule-based opendataloader engine scores reading order 0.902, headings 0.739, tables 0.489. The hybrid with docling models scores 0.934, 0.821 and 0.928. Marker's own code says the PDF character stream beats learned reading order on multi-column pages (olmOCR-bench order tests: 75% vs 56%) ([marker line.py](https://github.com/datalab-to/marker/blob/master/marker/builders/line.py)).
 - **Best permissive OCR candidates:** Tesseract 5.5.x (Apache-2.0, external CLI) and PaddleOCR PP-OCRv6 small/tiny (Apache-2.0 weights) via ONNX Runtime (MIT) or ncnn (BSD-3). VLMs set the quality ceiling, but none belongs inside a small static binary.
-- **Exclude:** Surya weights (restricted OpenRAIL-M), MinerU2.5 weights (AGPL-3.0), DocLayout-YOLO and Ultralytics (AGPL-3.0), LayoutLMv3 (CC-BY-NC-SA-4.0), Nanonets-OCR2-3B (no licence declared; its base model uses the Qwen research licence).
+- **Exclude:** Surya weights (restricted OpenRAIL-M), MinerU2.5 weights (AGPL-3.0), DocLayout-YOLO code (AGPL-3.0; its weights are apache-2.0 per the [juliozhao/DocLayout-YOLO-DocStructBench](https://huggingface.co/juliozhao/DocLayout-YOLO-DocStructBench) card) and Ultralytics (AGPL-3.0), LayoutLMv3 (CC-BY-NC-SA-4.0), Nanonets-OCR2-3B (no licence declared; its base model uses the Qwen research licence).
 - **Decision gate (§6):** measure the residual unrecoverable-text rate R and the rule-vs-ML deltas on our corpus.
   - R < 0.1% → no OCR.
   - 0.1–5% → optional external `tesseract` process.
@@ -78,7 +78,7 @@ Block-level repair:
 - Empty layout blocks covering ≥ 1% of the page area that contain ink are re-OCR'd.
 - The garbled check runs only on blocks with ≥ 50 characters, and only on pages whose page-level P(bad) is ≥ 0.05.
 - `fast` (CPU) mode promotes a page to full OCR when more than 50% of its blocks are bad. `balanced` promotes on any bad block.
-- Licence: GPL-3.0 ([opendataloader-bench table](https://github.com/opendataloader-project/opendataloader-bench)).
+- Licence: code Apache-2.0 since marker v2.0.0 (commit 65f73c9, 2026-07-17); weights keep the restrictive MODEL_LICENSE (OpenRAIL-M). The GPL-3.0 in the [opendataloader-bench table](https://github.com/opendataloader-project/opendataloader-bench) is for marker 1.10.1.
 
 **Docling** ([pipeline_options.py](https://github.com/docling-project/docling/blob/main/docling/datamodel/pipeline_options.py), [PR #4654](https://github.com/docling-project/docling/pull/4654), [issue #4834](https://github.com/docling-project/docling/issues/4834))
 - The default `OcrMode` is `PDF_AWARE_LAYOUT_REGIONS`. It OCRs every layout cluster that overlaps a bitmap and skips clusters made only of PDF text cells. Pages are rendered at scale 3 (216 DPI).
@@ -139,9 +139,9 @@ The cost scales with the number of unique glyphs (typically hundreds per font), 
 
 | Engine | Licence | C/C++ integration | Size | Speed (source hardware) | Accuracy / languages |
 |---|---|---|---|---|---|
-| [Tesseract 5.5.4](https://github.com/tesseract-ocr/tesseract/releases/tag/5.5.4) | Apache-2.0; [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) data Apache-2.0; [Leptonica](http://www.leptonica.org/about-the-license.html) BSD-2-style | Native C++ API or CLI. Optional libarchive/libcurl/libtiff can be disabled; OpenMP off by default ([CMakeLists](https://github.com/tesseract-ocr/tesseract/blob/main/CMakeLists.txt)) | eng LSTM component in a best-style model: 11.7 MB + 3.7 MB word dawg ([Data-Files](https://github.com/tesseract-ocr/tessdoc/blob/main/Data-Files.md)); fast models are "integerized … smaller network" | 2017 measurements ([tessdoc](https://github.com/tesseract-ocr/tessdoc/blob/main/tess4/4.0-Accuracy-and-Performance.md)): LSTM 1.5 s wall / 2.5 s CPU; one Hindi page 1.8 s (OpenMP+AVX), 2.7 s (AVX, no OpenMP), 4.6 s (no SIMD) | ~100+ languages and script models; Latin trained on ~400k lines × ~4,500 fonts ([tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)); no modern published benchmark found in primary docs |
+| [Tesseract 5.5.4](https://github.com/tesseract-ocr/tesseract/releases/tag/5.5.4) | Apache-2.0; [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) data Apache-2.0; [Leptonica](http://www.leptonica.org/about-the-license.html) BSD-2-style | Native C++ API or CLI. Optional libarchive/libcurl/libtiff can be disabled; OpenMP off by default ([CMakeLists](https://github.com/tesseract-ocr/tesseract/blob/main/CMakeLists.txt)) | eng LSTM component in a best-style model: 11.7 MB + 3.7 MB word dawg ([Data-Files](https://github.com/tesseract-ocr/tessdoc/blob/main/Data-Files.md)); fast models are "integerized … smaller network" | 2017 measurements ([tessdoc](https://github.com/tesseract-ocr/tessdoc/blob/main/tess4/4.0-Accuracy-and-Performance.md)): LSTM 1.5 wall / 2.5 CPU from the "Big test in Google Data Center (Hindi?)" row (units, per-page basis and threads not stated); one Hindi page 1.8 s (OpenMP+AVX), 2.7 s (AVX, no OpenMP), 4.6 s (no SIMD); a Latin screenshot 17 s LSTM vs 4 s legacy | ~100+ languages and script models; Latin trained on ~400k lines × ~4,500 fonts ([tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)); no modern published benchmark found in primary docs |
 | [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/algorithm/PP-OCRv5/PP-OCRv5.en.md) mobile/server | Apache-2.0 | ONNX via [RapidOCR](https://github.com/RapidAI/RapidOCR), ORT, OpenVINO, ncnn | det 4.7 / 84.3 MB; rec 16 / 81 MB ([det](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/module_usage/text_detection.en.md), [rec](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/module_usage/text_recognition.en.md)) | Xeon 8350C, ORT end-to-end: mobile 0.61 s/image, server 6.36 s/image ([PP-OCRv6 doc](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/algorithm/PP-OCRv6/PP-OCRv6.en.md)) [CLAIM] | Printed-English rec 0.875 (mobile) [CLAIM]; separate rec models for Latin, Cyrillic, East Slavic, Arabic, Devanagari, Thai, Greek, Tamil, Telugu, Korean |
-| [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/algorithm/PP-OCRv6/PP-OCRv6.en.md) tiny/small/medium (1.5M–34.5M params) | Apache-2.0 ([HF card](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec)) | Same as v5 | det 1.9 / 9.6 / 59.4 MB; rec 4.4 / 20.4 / 73.3 MB | Xeon 8350C, ORT: tiny 0.22 s, small 0.61 s, medium 3.31 s (OpenVINO 1.40 s) per image [CLAIM] | One model covers 50 languages: CJK + 46 Latin-script (tiny: 49, no Japanese). Printed-EN rec 93.3 (small), 88.4 (tiny) on an internal benchmark [CLAIM]; v6 and v5 metrics are "not directly comparable" |
+| [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/algorithm/PP-OCRv6/PP-OCRv6.en.md) tiny/small/medium (1.5M–34.5M params) | Apache-2.0 ([HF card](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec)) | Same as v5 | det 1.9 / 9.6 / 59.4 MB; rec 4.4 / 20.4 / 73.3 MB | Xeon 8350C, ORT: tiny 0.22 s, small 0.61 s, medium 3.31 s (OpenVINO 1.40 s) per image, end-to-end incl. I/O, threads not stated [CLAIM] | One model covers 50 languages: Simplified Chinese, Traditional Chinese, English, Japanese and 46 Latin-script (tiny: 49, no Japanese) (PP-OCRv6.en.md L3); Korean needs `korean_PP-OCRv5_mobile_rec`. Printed-EN rec 93.3 (small), 88.4 (tiny) on an internal benchmark; v5 mobile 86.0 on the same benchmark (L92) [CLAIM] |
 | [RapidOCR](https://github.com/RapidAI/RapidOCR) | Apache-2.0 | Paddle models converted to ONNX; ORT, OpenVINO, MNN back ends; C++ bindings live in separate repos | — | — | Default OCR engine in docling ([discussion #180](https://github.com/opendataloader-project/opendataloader-pdf/discussions/180)) |
 | [docTR](https://github.com/mindee/doctr/blob/main/LICENSE) | Apache-2.0 | PyTorch; C++ only via ONNX export **[INFERENCE]** | — | — | — |
 | [EasyOCR](https://github.com/JaidedAI/EasyOCR/blob/master/LICENSE) | Apache-2.0 | PyTorch | — | — | 80+ languages |
@@ -179,16 +179,17 @@ olmOCR-bench overall scores come from the [olmocr README](https://github.com/all
 | Docling egret-m / heron-101 | Apache-2.0 | 19.5M / 76.7M params | 0.334 / 0.988 s/image | Canonical DocLayNet: heron-101 0.780 |
 | [TableFormer](https://huggingface.co/docling-project/docling-models) | CDLA-Permissive-2.0 / Apache-2.0 | — | — | TEDS 93.6 (all tables) [CLAIM] |
 | [SLANet_plus](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/module_usage/table_structure_recognition.en.md) / SLANeXt | Apache-2.0 | 6.9 MB / 351 MB | 41.8 ms / 502 ms (high-performance mode) | 63.69% / 69.65% on a hard Chinese table set [CLAIM] |
-| [DocLayout-YOLO](https://github.com/opendatalab/DocLayout-YOLO) | **AGPL-3.0** | — | — | DocLayNet mAP 79.7 (pretrained). **Excluded** |
+| [DocLayout-YOLO](https://github.com/opendatalab/DocLayout-YOLO) | **AGPL-3.0** code; weights apache-2.0 ([HF card](https://huggingface.co/juliozhao/DocLayout-YOLO-DocStructBench)) | — | — | DocLayNet mAP 79.7 (pretrained). **Excluded** (AGPL code) |
 | Ultralytics YOLO | **AGPL-3.0** or paid enterprise licence ([licence](https://www.ultralytics.com/license)) | — | — | **Excluded** |
 | [LayoutLMv3](https://huggingface.co/microsoft/layoutlmv3-base) | **CC-BY-NC-SA-4.0** | — | — | **Excluded** |
 
 **Do they help born-digital PDFs beyond rule-based layout?**
 - [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench) uses 200 PDFs and scores reading order (NID), tables (TEDS) and headings (MHS). Results:
-  - opendataloader, rule-based: 0.902 / 0.489 / 0.739 (overall 0.831) at 0.015 s/page.
-  - opendataloader hybrid: 0.934 / 0.928 / 0.821 (overall 0.907) at 0.463 s/page. The hybrid uses docling heron plus TableFormer on triaged pages.
+  - opendataloader, rule-based: 0.902 / 0.489 / 0.739 (overall 0.831) at 0.015 s/document [CLAIM].
+  - opendataloader hybrid: 0.934 / 0.928 / 0.821 (overall 0.907) at 0.463 s/document [CLAIM]. The hybrid uses docling heron plus TableFormer on triaged pages.
+  - [CLAIM] rows: vendor benchmarking its own engines (opendataloader 2.2.1, docling 2.84.0, Apple M4, 2026-04-06); times are the JSON field `elapsed_per_doc`.
   - docling: overall 0.882.
-  - nutrient (commercial): overall 0.885, tables 0.708, at 0.008 s/page.
+  - nutrient (commercial): overall 0.885, tables 0.708, at 0.008 s/document.
   - pymupdf4llm: overall 0.732.
 - Takeaway: ML adds about +0.44 TEDS on tables but only +0.03 NID on reading order. Heading levels gain +0.08.
 - Marker's own code orders blocks by the PDF character stream because it "beats learned reading-order models on multi-column pages (olmocr-bench order tests: 75% vs 56%)" ([line.py](https://github.com/datalab-to/marker/blob/master/marker/builders/line.py)).
@@ -272,17 +273,17 @@ methods that replace fixed thresholds and the formula-structure algorithms.
 - `--ocr=auto|off|force`. Auto-detect `tesseract` (PATH or env override), send crops or pages over stdin, read TSV.
 - If tesseract is missing, emit the (a) marker plus a hint.
 - Engine: Tesseract 5.5.x with `tessdata_fast` (Apache-2.0).
-- Expected cost: about 1.5–4.6 s per OCR page (2017 measurements, §2.1); 0 MB added.
+- Expected cost: tessdoc's 2017 figures (1.5–4.6, §2.1) have unstated units, page basis and threads, and are not like-for-like with the PP-OCRv6 figures below; 0 MB added.
 
 **(c) Linked OCR.** Condition: R ≥ 5%, or S includes CJK, or the user needs OCR on Windows with nothing installed, or OCR pages need < 1 s.
 - Engine: PP-OCRv6 small (det 9.6 + rec 20.4 MB fp32), or tiny (1.9 + 4.4 MB) for size. Int8 brings either down roughly 4× **[INFERENCE]**.
 - Runtime: ONNX Runtime minimal static build with a reduced operator config (~4 MB by analogy with ResNet50 **[INFERENCE]**), or ncnn if the static ORT merge proves fragile.
-- Expected speed: 0.22 s (tiny) to 0.61 s (small) per image on a Xeon 8350C [CLAIM]. OCR runs only on routed pages or regions, so text-layer pages keep sub-millisecond speed.
+- Expected speed: 0.22 s (tiny) to 0.61 s (small) per image on a Xeon 8350C, end-to-end incl. I/O, threads not stated [CLAIM]. RayoPDF's own one-thread ncnn measurement: 2,739 ms (small), 1,905 ms with the tiny first pass (`docs/development/ocr-engine.md`). OCR runs only on routed pages or regions, so text-layer pages keep sub-millisecond speed.
 - Keep models as optional side files, or embed only tiny int8, so the default binary stays small **[INFERENCE]**.
 
 **ML layout gate (independent of OCR).**
 - Tables: adopt table ML (SLANet_plus 6.9 MB, or TableFormer via ORT) only if Q2 ≥ 0.10 TEDS after our rule-based table engine is tuned. Route only triaged pages, following the opendataloader pattern.
-- Reading order and headings: adopt only if Q1 ≥ 0.03 or Q3 ≥ 0.05. Current evidence predicts no (§3).
+- Reading order and headings: adopt only if Q1 ≥ 0.03 or Q3 ≥ 0.05. §3's gains (+0.032 NID, +0.082 MHS) meet both thresholds against opendataloader's own rules; Q1 and Q3 measure whether they hold against RayoPDF. The M8 measurement on odl found Q1 −0.0153 and Q3 −0.0133 (`docs/development/ocr_ml_decision.md`).
 - Heron (0.64 s/page CPU) is acceptable only behind triage.
 
 **VLMs.** Use them as evaluation references only (PaddleOCR-VL Apache-2.0, olmOCR-2 Apache-2.0, DeepSeek-OCR MIT). Never ship them in the binary.

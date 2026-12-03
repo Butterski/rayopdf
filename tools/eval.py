@@ -916,18 +916,32 @@ def each_pdf(command: str, jobs: int) -> list[str]:
 def cmd_train_data(args) -> int:
     """`rayopdf --features KIND` (the --bin-dir binary, in the cli image without network) over the
     training pages, one train/<kind>/<split>/<stem>.jsonl a PDF: edge rows over
-    data/doclaynet/train and dev (never val: the holdout)."""
+    data/doclaynet/train and dev (never val: the holdout). A split's former files are removed
+    first, so that no file of another binary stays where a page fails now, and
+    train/<kind>/features.json records the SHA-256 of the binary that wrote them (the trainer copies
+    it into the model's meta file: the features change with the rules)."""
     sources = {split: args.root / "data" / "doclaynet" / split for split in ("train", "dev")}
     if not all(p.is_dir() for p in sources.values()):
         raise SystemExit(f"train-data: no pages for {args.kind} (fetch doclaynet)")
     bin_dir = Path(args.bin_dir).resolve()
+    binary = bin_dir / "rayopdf"
+    if not binary.is_file():
+        raise SystemExit(f"train-data: no rayopdf in {bin_dir}")
+    manifest = {"schema": 1, "kind": args.kind, "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+                "files": {}}
+    base = args.root / "train" / args.kind
+    (base / "features.json").unlink(missing_ok=True)
     for split, folder in sources.items():
-        out = args.root / "train" / args.kind / split
+        out = base / split
         out.mkdir(parents=True, exist_ok=True)
+        for stale in out.glob("*.jsonl"):
+            stale.unlink()
         command = f'/opt/tool/rayopdf --features {args.kind} "$f" "/out/$b.jsonl" >/dev/null 2>&1 || true'
         run(docker_cmd(tool_tag("cli"), each_pdf(command, args.jobs),
                        mounts=[(folder, "/in", True), (out, "/out", False), (bin_dir, "/opt/tool", True)]))
-        log(f"train-data {args.kind} {split}: {sum(1 for _ in out.glob('*.jsonl'))} files")
+        manifest["files"][split] = sum(1 for _ in out.glob("*.jsonl"))
+        log(f"train-data {args.kind} {split}: {manifest['files'][split]} files")
+    write_json(base / "features.json", manifest)
     return 0
 
 

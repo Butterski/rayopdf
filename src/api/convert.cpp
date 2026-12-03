@@ -168,7 +168,8 @@ void AppendCounters(std::string& out, const Layout::ConvertReport& r, const Docu
     AppendField(out, "broken_objects", static_cast<uint64_t>(d.brokenObjects));
     AppendField(out, "salvaged_streams", static_cast<uint64_t>(d.salvagedStreams));
     AppendField(out, "failed_streams", static_cast<uint64_t>(d.failedStreams));
-    AppendField(out, "limit_hits", static_cast<uint64_t>(d.limitHits));
+    // The document's limits (object layer, decoding) and the conversion's (pages, markups).
+    AppendField(out, "limit_hits", static_cast<uint64_t>(d.limitHits) + static_cast<uint64_t>(r.limitHits));
 }
 
 Result ConvertMemory(std::string_view pdf, const Options& options, std::string& output) {

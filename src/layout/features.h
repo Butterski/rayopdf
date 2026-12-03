@@ -24,7 +24,9 @@ namespace RayoPdf::Layout {
 //  10 horizontal centre offset from the page centre / page width
 //  11 row width / text width
 //  12 upright lines on the page
-//  13 pages holding the row's running key (same band) / (pages - 1); 0 for one page
+//  13 pages holding the row's running key (same band) / (pages - 1); 0 for one page, hence 0 on
+//     every training page (DocLayNet's pages are one-page PDFs): the edge-row model never splits
+//     on it
 //  14 capital share of its letters
 //  15 ends in a digit (0 or 1)
 //  16 ends a sentence: its last word, of two letters or digits at least one of them a letter, ends

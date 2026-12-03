@@ -17,7 +17,8 @@
 //   3. on each page, the tree's order of the text breaks Breuel's rule 1 (of two pieces of text
 //      that overlap horizontally, the upper one comes first) for at most 5 % of such pairs;
 //   4. the RoleMap has no cycle (found while reading).
-// A tree that fails, and a file without one, take the geometry path unchanged.
+// A tree that fails, and a file without one, take the geometry path unchanged; so does a tree over
+// a page that stopped at a safety limit (PageData::limitHit: Broken).
 //
 // A trusted tree decides the blocks and their order. Each block-level element owns the text of
 // its marked content: P, H and H1-H6 (levels), LI (its Lbl gives the marker: ordered or not and
@@ -147,9 +148,10 @@ public:
     TaggedLayout(const TaggedLayout&) = delete;
     TaggedLayout& operator=(const TaggedLayout&) = delete;
 
-    // After BuildLines: runs checks 1-3 on `pages` and returns the verdict. When Used, splits the
-    // lines where the element changes, removes untagged and artifact lines, sets the glyph flags
-    // inline elements imply, and skips images outside the tree (before PlaceImages).
+    // After BuildLines: runs checks 1-3 on `pages` and returns the verdict (Broken when a page has
+    // PageData::limitHit). When Used, splits the lines where the element changes, removes untagged
+    // and artifact lines, sets the glyph flags inline elements imply, and skips images outside the
+    // tree (before PlaceImages).
     StructureUse Prepare(std::vector<PageData>& pages, const Structure& structure);
     // After PlaceImages, per page, instead of DetectTables and OrderLines: tables from the tree,
     // the alternate text of images, and the reading order of the tree in page.order.

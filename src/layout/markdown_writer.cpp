@@ -2911,7 +2911,8 @@ void AppendDetailLine(std::string& out, const PageData& page, const Line& line, 
 
 // The text a text-markup annotation marks: the glyphs of the page's ordered lines whose box
 // centres fall in one of its boxes (within a point, as a link's words), with one space at a word
-// break or a new line between two of them; inline images are left out.
+// break or a new line between two of them; inline images are left out. At most the glyphs of
+// those lines times the boxes tests (AppendAnnotations charges them to kMarkedTextTests).
 void MarkedText(const PageData& page, const MarkupArea& m, std::string& out) {
     out.clear();
     const MarkupBox* boxes = page.markupBoxes.data() + m.firstBox;
@@ -2936,9 +2937,15 @@ void MarkedText(const PageData& page, const MarkupArea& m, std::string& out) {
     }
 }
 
+// The glyph-and-box tests MarkedText may make for one document: each markup is charged its page's
+// glyphs on ordered lines times its boxes before it runs, and past the budget its text is null and
+// counted (WriteCounts::limitHits). Real markups (a quad a line, tens on a page) take a few
+// million; 4,096 markups of 1,024 quads over 2^19 glyphs a page would take 2 x 10^12.
+constexpr uint64_t kMarkedTextTests = uint64_t(1) << 27;
+
 // `,"annotations":[...]`: the markup annotations of the converted pages in page and /Annots order
 // (PageData::markups); nothing when there are none.
-void AppendAnnotations(std::string& out, const std::vector<PageData>& pages, std::string& text) {
+void AppendAnnotations(std::string& out, const std::vector<PageData>& pages, std::string& text, WriteCounts& counts) {
     static constexpr const char* kTypes[] = {"highlight", "underline", "strikeout", "squiggly", "note", "freetext"};
     bool first = true;
     const auto string = [&](const char* key, const PageData& page, uint32_t at, uint32_t length) {
@@ -2949,7 +2956,11 @@ void AppendAnnotations(std::string& out, const std::vector<PageData>& pages, std
             Batch::AppendJsonString(out, page.TextAt(at, length));
         }
     };
+    uint64_t tests = 0;
     for (const PageData& page : pages) {
+        uint64_t glyphs = 0;  // on the page's ordered lines
+        if (!page.markups.empty())
+            for (const uint32_t li : page.order) glyphs += page.lines[li].count;
         for (const MarkupArea& m : page.markups) {
             out += first ? ",\"annotations\":[{\"page\":" : ",{\"page\":";
             first = false;
@@ -2974,10 +2985,13 @@ void AppendAnnotations(std::string& out, const std::vector<PageData>& pages, std
             string("author", page, m.author, m.authorLength);
             string("date", page, m.date, m.dateLength);
             AppendKey(out, "text");
-            if (m.kind <= MarkupKind::Squiggly) {
+            const uint64_t cost = glyphs * m.boxCount;
+            if (m.kind <= MarkupKind::Squiggly && cost <= kMarkedTextTests - tests) {
+                tests += cost;
                 MarkedText(page, m, text);
                 Batch::AppendJsonString(out, text);
             } else {
+                if (m.kind <= MarkupKind::Squiggly) counts.limitHits++;
                 out += "null";
             }
             out.push_back('}');
@@ -3227,7 +3241,7 @@ void WriteJson(const std::vector<PageData>& pages, const BlockList& list, bool r
         out.push_back(']');
     }
     std::string text;
-    AppendAnnotations(out, pages, text);
+    AppendAnnotations(out, pages, text, counts);
     out += ",\"blocks\":[";
     std::vector<PageBox> boxes;
     for (size_t w = 0; w < written.size(); ++w) {

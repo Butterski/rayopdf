@@ -108,6 +108,7 @@ public:
     // The lines of a page (replaced), boxes and spans in its pixels, in reading order.
     virtual EngineStatus Page(const GrayView& page, uint32_t dpi, std::vector<OcrProtocol::Line>& lines) = 0;
     // The text of each line image (`lines` replaced, one per image); each box is its whole image.
+    // Line images are read as drawn, never turned: the core draws them horizontally.
     virtual EngineStatus Lines(const std::vector<GrayView>& images, std::vector<OcrProtocol::Line>& lines) = 0;
 };
 

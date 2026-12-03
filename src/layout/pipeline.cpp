@@ -191,6 +191,7 @@ void ConvertPages(std::vector<PageData>& pages, const std::vector<PageTextQualit
         }
         report.hiddenGlyphs += page.hiddenGlyphs;
         report.contentErrors += page.contentErrors;
+        report.limitHits += page.limitHit;
         if (!page.HasText()) report.pagesWithoutText++;
         if (p < quality.size() && quality[p].glyphs >= 20 && quality[p].unreliable * 2 > quality[p].glyphs)
             unmapped[p] = 1;
@@ -253,6 +254,7 @@ void ConvertPages(std::vector<PageData>& pages, const std::vector<PageTextQualit
     report.links += counts.links;
     report.tables += counts.tables;
     report.footnotes += counts.footnotes;
+    report.limitHits += counts.limitHits;
 }
 
 } // namespace RayoPdf::Layout

@@ -563,6 +563,23 @@ void TestFootnotes() {
     md = Run(refs);
     Show("footnotes: references", md);
     RAYOPDF_CHECK(!Contains(md, "[^") && Contains(md, "1. Smith, J. A cited work. 2020."), 480);
+    // Raised numbers that answer no note (a unit's "m²" on every page before) do not use up the
+    // references a late page's note looks at: the note scans its own page first.
+    std::vector<PageData> late;
+    for (uint32_t p = 1; p <= 71; ++p) late.push_back(NewPage(p));
+    for (uint32_t p = 0; p < 70; ++p) {
+        // In the middle of the page, where no running-head rule takes it.
+        x = AddText(late[p], "Room " + std::to_string(p + 1) + " measures twelve m", 72, 500, 10);
+        x = AddText(late[p], "2", x, 504, 6);
+        AddText(late[p], " in all and has two windows on the street side.", x, 500, 10);
+    }
+    x = AddText(late[70], "A late claim needs a source.", 72, 500, 10);
+    AddText(late[70], "2", x, 504, 6);
+    x = AddText(late[70], "2", 72, 104, 5);
+    AddText(late[70], "Roe, Late Notes, 2022.", x, 100, 8);
+    md = Run(late);
+    Show("footnotes: late page", md);
+    RAYOPDF_CHECK(Contains(md, "source.[^") && Contains(md, ": Roe, Late Notes, 2022."), 1949);
 }
 
 // Footnotes set in other ways. A raised mark in a ruled table's cell answers a note at the page

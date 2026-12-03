@@ -276,14 +276,46 @@ bool MathSymbol(std::string_view t) {
     return false;
 }
 
+bool StartsFolded(std::string_view t, std::string_view prefix);
+
 // A date alone on its line ("June 2023", "12 March 2021", "March 12, 2021", "Mon, 3 Jan 2022",
-// "2023-06-01", "06/01/2023"): English month and weekday names (whole or cut to three letters,
-// with an optional "."), day numbers 1-31, years of four digits; at least a month and a number, or
-// a numeric date of three parts. A date dates a document and titles nothing.
+// "Juni 2023", "12. März 2021", "2023-06-01", "06/01/2023"): English month and weekday names
+// (whole or cut to three letters, with an optional "."), German, French, Spanish, Italian,
+// Portuguese, Dutch and Polish month names whole (Latin letters case folded), day numbers 1-31
+// (or "12."), years of four digits; at least a month and a number, or a numeric date of three
+// parts. A date dates a document and titles nothing.
 bool DateLine(std::string_view t) {
+    // Every date holds a number: most lines tested hold none and need no word compared.
+    if (t.find_first_of("0123456789") == std::string_view::npos) return false;
     static const char* const kMonths[] = {"january", "february", "march", "april", "may", "june", "july",
                                           "august", "september", "october", "november", "december"};
     static const char* const kDays[] = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"};
+    static constexpr std::string_view kForeignMonths[] = {
+        // German
+        "januar", "j\xC3\xA4nner", "februar", "m\xC3\xA4rz", "mai", "juni", "juli", "oktober", "dezember",
+        // French
+        "janvier", "f\xC3\xA9vrier", "mars", "avril", "juin", "juillet", "ao\xC3\xBBt", "septembre", "octobre",
+        "novembre", "d\xC3\xA9" "cembre",
+        // Spanish
+        "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "setiembre",
+        "octubre", "noviembre", "diciembre",
+        // Italian
+        "gennaio", "febbraio", "aprile", "maggio", "giugno", "luglio", "settembre", "ottobre", "dicembre",
+        // Portuguese
+        "janeiro", "fevereiro", "mar\xC3\xA7o", "maio", "junho", "julho", "setembro", "outubro", "dezembro",
+        // Dutch
+        "januari", "februari", "maart", "mei", "augustus",
+        // Polish, as named and as dated ("czerwiec 2023", "12 czerwca 2023")
+        "stycze\xC5\x84", "luty", "marzec", "kwiecie\xC5\x84", "maj", "czerwiec", "lipiec", "sierpie\xC5\x84",
+        "wrzesie\xC5\x84", "pa\xC5\xBA" "dziernik", "listopad", "grudzie\xC5\x84", "stycznia", "lutego", "marca",
+        "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "wrze\xC5\x9Bnia", "pa\xC5\xBA" "dziernika",
+        "listopada", "grudnia"};
+    const auto foreign = [](std::string_view w) {
+        // Whole names: a Latin letter folded keeps its byte length, so only names as long as `w`.
+        for (const std::string_view name : kForeignMonths)
+            if (name.size() == w.size() && StartsFolded(w, name)) return true;
+        return false;
+    };
     const auto named = [](std::string_view w, const char* const* names, size_t n) {
         if (!w.empty() && w.back() == '.') w.remove_suffix(1);
         if (w.size() < 3) return false;
@@ -322,7 +354,9 @@ bool DateLine(std::string_view t) {
             numeric++;
         } else if (digits && parts == 1 && ((w.size() <= 2 && value >= 1 && value <= 31) || (w.size() == 4 && value >= 1000))) {
             numbers++;
-        } else if (named(w, kMonths, 12)) {
+        } else if (digits && parts == 2 && run == 0 && w.size() <= 3 && value >= 1 && value <= 31) {
+            numbers++;  // "12." (German, Polish)
+        } else if (named(w, kMonths, 12) || foreign(w)) {
             months++;
         } else if (!named(w, kDays, 7)) {
             return false;
@@ -1212,7 +1246,7 @@ bool EndsInBackLink(const PageData& page, const Line& line) {
 constexpr size_t kMaxNoteRefs = 1u << 14;
 constexpr size_t kNoteScan = 64;  // references of one key looked at per note
 constexpr uint64_t kBottomChecks = uint64_t(1) << 22;  // line comparisons AtBottom may make per document
-constexpr size_t kMaxFloatRun = 8;  // floats (captions, tables, images) a paragraph runs on around
+constexpr size_t kMaxFloatRun = 256;  // floats (captions, tables, images) a paragraph runs on around
 constexpr float kProseWidth = 15.0f;  // ems a column of prose is wide at least
 
 // A figure's own text, left out with FigureText::Drop: a block every line of which stands in or
@@ -1493,33 +1527,45 @@ void FindNotes(const std::vector<PageData>& pages, std::vector<Info>& infos, flo
                                      (before.size < kHeadingSize * body &&
                                       !((before.flags & kLineAllBold) && before.chars <= 60 && !before.endsTerminal));
                 }
-                size_t scanned = 0;
+                // The note's own page first, then (endnotes) earlier pages: unused raised numbers
+                // early on (m², x²) would use up the scan before a late page's reference.
+                const std::vector<uint32_t>& keyed = it->second;
+                const size_t own = static_cast<size_t>(
+                    std::lower_bound(keyed.begin(), keyed.end(), in.page,
+                                     [&](uint32_t r, uint32_t p) { return refs[r].page < p; }) -
+                    keyed.begin());
                 int bottom = -1;  // AtBottom, worked out once
-                for (uint32_t r : it->second) {
-                    if (refs[r].used) continue;
-                    if (++scanned > kNoteScan || refs[r].info >= i) break;
-                    const Ref& ref = refs[r];
-                    if (in.size > 1.05f * ref.size || (enumerated && !backLink && in.size > 0.92f * ref.size)) continue;
-                    bool samePage = ref.page == in.page && ref.baseline > in.baseline;
-                    if (samePage) {
-                        if (bottom < 0) bottom = AtBottom(infos, pageBegin, pageEnd, i, budget) ? 1 : 0;
-                        samePage = bottom == 1;
-                        // A raised mark that starts a line higher up on the reference's page answers
-                        // it (an affiliation, a table's note): the mark is no note's.
-                        if (!samePage && !enumerated) {
-                            refs[r].used = true;
-                            break;
+                bool stop = false;
+                const auto scan = [&](size_t from, size_t to) {
+                    size_t scanned = 0;
+                    for (size_t s = from; s < to && !stop && match == UINT32_MAX; ++s) {
+                        const uint32_t r = keyed[s];
+                        if (refs[r].used) continue;
+                        if (++scanned > kNoteScan || refs[r].info >= i) break;
+                        const Ref& ref = refs[r];
+                        if (in.size > 1.05f * ref.size || (enumerated && !backLink && in.size > 0.92f * ref.size))
+                            continue;
+                        bool samePage = ref.page == in.page && ref.baseline > in.baseline;
+                        if (samePage) {
+                            if (bottom < 0) bottom = AtBottom(infos, pageBegin, pageEnd, i, budget) ? 1 : 0;
+                            samePage = bottom == 1;
+                            // A raised mark that starts a line higher up on the reference's page answers
+                            // it (an affiliation, a table's note): the mark is no note's.
+                            if (!samePage && !enumerated) {
+                                refs[r].used = true;
+                                stop = true;
+                                break;
+                            }
                         }
+                        // A mark in larger print (an author list's) refers to no endnote, nor does a
+                        // number alone on its line (a reference list's, a plot's tick label).
+                        const bool endnote = enumerated && skip < line.count && ref.page < in.page &&
+                                             endnoteContext && ref.size <= 1.05f * body;
+                        if (samePage || endnote) match = r;
                     }
-                    // A mark in larger print (an author list's) refers to no endnote, nor does a
-                    // number alone on its line (a reference list's, a plot's tick label).
-                    const bool endnote = enumerated && skip < line.count && ref.page < in.page && endnoteContext &&
-                                         ref.size <= 1.05f * body;
-                    if (samePage || endnote) {
-                        match = r;
-                        break;
-                    }
-                }
+                };
+                scan(own, keyed.size());
+                if (enumerated) scan(0, own);
             }
         }
         if (match != UINT32_MAX) {
@@ -3404,8 +3450,11 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
     // A style's size for its rank is the cluster of its size among the distinct sizes of the
     // headings ranked (docs/research/layout-math.md §2): in log space, weighted by characters,
     // clustered by Fisher's exact 1-D k-means with k chosen by BIC (at most 6 clusters, a
-    // cluster's variance at least 0.0004, so that sizes within about 2 % of each other fall
-    // together). More distinct sizes than the clustering takes keep the half-point size keys.
+    // cluster's variance and scatter at least 0.0004, a standard deviation of 2 %: two sizes of
+    // like weight fall together up to about 8 % apart, a little more for unequal weights: 13.74
+    // and 13.80 pt, sizes 7-9 % apart in READoc's development documents, where parting them cost
+    // heading-tree TEDS, but also Word 2013-2021's default Heading 2 and 3, 13 and 12 pt, which
+    // take one level). More distinct sizes than the clustering takes keep the half-point size keys.
     std::vector<int> rankKey(raws.size(), -1);
     {
         std::vector<std::pair<float, uint32_t>> sizes;  // the distinct sizes ranked, with their characters
@@ -3752,7 +3801,10 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
                     }
                     return floating[f] == 1;
                 };
-                while (target > 0 && floats(target) && blocks.size() - target <= kMaxFloatRun) --target;
+                // Every float on the continuation's page or the page before, a bounded run.
+                while (target > 0 && floats(target) && blocks.size() - target <= kMaxFloatRun &&
+                       lines[blocks[target].first].page + 1 >= first.page)
+                    --target;
                 const bool around = target + 1 < blocks.size();
                 // Around floats both parts are prose: the line before the break runs as wide as the
                 // widest line after it, a column's width (a label of a figure, a lone equation

@@ -393,6 +393,38 @@ void TestRouting() {
     MeasurePage(plain, 0, 0, s);
     PlanPage(plain, s, OcrMode::Force, plan);
     RAYOPDF_CHECK(plan.route == OcrRoute::None, 1212);
+    // A scan whose only text is a stamp of kPageMinChars or more in its head band (a court's filing
+    // line) has no text layer: the scan is read, else the scan-stamp rule leaves the page empty.
+    const char* const kStamp = "Case 1:19-cv-01234-ABC Document 45-2 Filed 03/04/20 Page 3 of 12";
+    PageData stamped = NewPage();
+    stamped.images.push_back(Placed(0, 0, 612, 792, 2550, 3300));
+    AddText(stamped, kStamp, 40, 770, 8);
+    MeasurePage(stamped, stamped.glyphs.size(), 0, s);
+    RAYOPDF_CHECK(s.visibleChars >= kPageMinChars && s.stampChars == s.visibleChars, 1215);
+    PlanPage(stamped, s, OcrMode::Auto, plan);
+    RAYOPDF_CHECK(plan.route == OcrRoute::Page && !plan.textLayer, 1215);
+    PlanPage(stamped, s, OcrMode::Force, plan);
+    RAYOPDF_CHECK(plan.route == OcrRoute::Page && !plan.textLayer, 1215);
+    // ... drawn with margins, the stamp above it; and a line between the bands is a text layer.
+    PageData margins = NewPage();
+    margins.images.push_back(Placed(20, 20, 592, 760, 2550, 3300));
+    AddText(margins, kStamp, 40, 775, 8);
+    MeasurePage(margins, margins.glyphs.size(), 0, s);
+    PlanPage(margins, s, OcrMode::Auto, plan);
+    RAYOPDF_CHECK(plan.route == OcrRoute::Page && !plan.textLayer, 1216);
+    AddText(margins, kSentence, 72, 400, 10);
+    MeasurePage(margins, margins.glyphs.size(), 0, s);
+    PlanPage(margins, s, OcrMode::Force, plan);
+    RAYOPDF_CHECK(s.stampChars == 0 && plan.textLayer, 1216);
+    // Two pictures one over the other filling the page (a leaflet's back) are no scan: the line
+    // stays a text layer, and each picture is read on its own rather than the page whole.
+    PageData pictures = NewPage();
+    pictures.images.push_back(Placed(0, 396, 612, 792, 1700, 1100));
+    pictures.images.push_back(Placed(0, 0, 612, 396, 1700, 1100));
+    AddText(pictures, kStamp, 40, 770, 8);
+    MeasurePage(pictures, pictures.glyphs.size(), 0, s);
+    PlanPage(pictures, s, OcrMode::Auto, plan);
+    RAYOPDF_CHECK(s.stampChars == 0 && plan.textLayer && plan.route != OcrRoute::Page, 1218);
 }
 
 void TestBrokenAndVector() {
@@ -927,7 +959,7 @@ void TestClient() {
 // A document of US Letter pages: "t" a page of text, "s" a scanned page (a gray image of five
 // lines filling the page), "m" the same scan drawn with wide margins (a region route on a page
 // without text), "r" text with a text-bearing figure, "c" text with a chart, "o" a scan with an
-// invisible OCR layer.
+// invisible OCR layer, "h" the scan with a filing stamp of 54 characters in its head band.
 std::string MakeDocument(const std::string& kinds) {
     Test::PdfBuilder b;
     const int catalog = b.Reserve();
@@ -954,7 +986,9 @@ std::string MakeDocument(const std::string& kinds) {
                 content += "BT /F1 11 Tf 72 " + std::to_string(720 - 16 * i) + " Td (" + tag +
                            "body text that a reader extracts from the text layer.) Tj ET\n";
         }
-        if (kind == 's' || kind == 'o') content += "q 612 0 0 792 0 0 cm /Sc Do Q\n";
+        if (kind == 's' || kind == 'o' || kind == 'h') content += "q 612 0 0 792 0 0 cm /Sc Do Q\n";
+        if (kind == 'h')
+            content += "BT /F1 8 Tf 40 775 Td (Case 1:19-cv-01234-ABC Document 45-2 Filed 03/04/20 Page 3 of 12) Tj ET\n";
         if (kind == 'o')
             for (int i = 0; i < 2; ++i)
                 content += "BT 3 Tr /F1 11 Tf 72 " + std::to_string(400 - 16 * i) + " Td (" + tag +
@@ -1025,6 +1059,14 @@ void TestConvertWithMock() {
     RAYOPDF_CHECK(Contains(withFigure, "Page 1 body") && Contains(withFigure, "Mock line 1") &&
                       Contains(withFigure, "Mock line 6") && regions.ocrPagesRouted == 1 && regions.ocrPages == 1,
                   1245);
+
+    // A scan whose only text is a filing stamp: the scan is read and its text is the page's body.
+    ConvertReport stamped;
+    const std::string stampedScan = ConvertWith(MakeDocument("h"), options, stamped);
+    Show("stamped scan", stampedScan);
+    RAYOPDF_CHECK(Contains(stampedScan, "Mock line 1") && Contains(stampedScan, "Mock line 5") &&
+                      !Contains(stampedScan, "![") && stamped.ocrPagesRouted == 1 && stamped.ocrPages == 1,
+                  1217);
 
     // Force: an invisible OCR layer gives way to the add-on's text.
     ConvertOptions force = options;

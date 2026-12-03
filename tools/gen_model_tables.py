@@ -17,7 +17,10 @@ classifier, written by eval/train/<name>.py) with its <name>.meta.json, and writ
   smallest threshold of precision 0.90 on doclaynet-dev, as a probability and as the raw score
   log(τ / (1 - τ)) the engine compares with, and the row size limit);
 - the meta file's 64 check vectors (features rounded to float, as the engine passes them) with
-  LightGBM's raw scores, which tests/test_layout_model.cpp compares RawScore with.
+  LightGBM's raw scores, which tests/test_layout_model.cpp compares RawScore with;
+- in a comment, its provenance: the dump's SHA-256, LightGBM's version, the training selection's
+  SHA-256 and that of the rayopdf binary whose `--features` the model learnt from (the meta's
+  training_data.extractor_sha256, required: the features change with the rules).
 
 Only the plain numerical split is accepted: decision_type "<=", missing_type "None" (features
 are never NaN, so default_left never applies), no categorical splits, objective "binary sigmoid:1",
@@ -136,12 +139,17 @@ def model_tables(name: str, cpp: str, needs: tuple[str, ...]) -> list[str]:
     for key in needs:
         if not isinstance(meta.get(key), (int, float)):
             raise SystemExit(f"gen_model_tables: {name}: the meta file has no number '{key}'")
+    extractor = (meta.get("training_data") or {}).get("extractor_sha256")
+    if not isinstance(extractor, str):
+        raise SystemExit(f"gen_model_tables: {name}: the meta file names no training_data.extractor_sha256 "
+                         "(the rayopdf binary that wrote the features)")
 
     out = [f"// {name}: {len(trees)} trees, {sum(len(t) for t in trees)} nodes, {features} features; "
            f"eval/models/{name}.json SHA-256",
            f"// {hashlib.sha256(dump_bytes).hexdigest()}, LightGBM {meta['versions']['pip']['lightgbm']}, "
            f"training selection SHA-256",
-           f"// {meta['selection_sha256']}.",
+           f"// {meta['selection_sha256']}, features written by the rayopdf binary of SHA-256",
+           f"// {extractor}.",
            "namespace {", "",
            f"constexpr TreeNode k{cpp}Nodes[] = {{"]
     offsets = [0]

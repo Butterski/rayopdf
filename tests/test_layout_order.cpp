@@ -286,6 +286,25 @@ void TestParagraphAroundFloat() {
     RAYOPDF_CHECK(Find(body, "near the figure\n\nTable 1 shows") != std::string::npos, 782);
 }
 
+// A paragraph runs on around every float between its parts on the page, not only the first
+// eight: nine figures' captions.
+void TestParagraphAroundManyFloats() {
+    std::vector<PageData> pages{NewPage()};
+    PageData& page = pages[0];
+    const char* before[] = {"The opening paragraph of the section starts with words that fill a whole line of",
+                            "the column and goes on with more words in the same manner over the full width of",
+                            "the column until the text breaks off in the middle of a sentence near the figure"};
+    for (int i = 0; i < 3; ++i) AddText(page, before[i], 72, 700.0f - 12 * i, 10);
+    for (int i = 0; i < 9; ++i)
+        AddText(page, "Figure " + std::to_string(i + 1) + ": A drawing of part " + std::to_string(i + 1) + ".", 72,
+                640.0f - 24 * i, 9);
+    const char* after[] = {"and the sentence goes on below the figure with words that fill the line of text again",
+                           "until the paragraph ends."};
+    for (int i = 0; i < 2; ++i) AddText(page, after[i], 72, 400.0f - 12 * i, 10);
+    const std::string md = Run(pages);
+    RAYOPDF_CHECK(Find(md, "near the figure and the sentence goes on below") != std::string::npos, 1892);
+}
+
 // Authors' addresses printed after the bibliography under a title block whose author line is set
 // in capitals (amsart) move to before the abstract, in their order; under an author line in
 // mixed case they stay at the end, where the source put them.
@@ -1032,6 +1051,7 @@ int main() {
     TestEquationNumbers();
     TestWideLeading();
     TestParagraphAroundFloat();
+    TestParagraphAroundManyFloats();
     TestAddressesAtEnd();
     TestAddressesAccentedCapitals();
     TestAddressesSurnameLabels();
