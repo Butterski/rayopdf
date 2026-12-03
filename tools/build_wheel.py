@@ -76,7 +76,9 @@ def build(library: Path, platform: str, version: str, out: Path, documents: list
     tag, name, _ = PLATFORMS[platform]
     info = f"rayopdf-{version}.dist-info"
     files: dict[str, tuple[bytes, int]] = {}
-    for path in sorted((REPO / "python" / "rayopdf").rglob("*.py")):
+    package = REPO / "python" / "rayopdf"
+    # The modules, and py.typed (PEP 561: the package carries its own type hints).
+    for path in sorted([*package.rglob("*.py"), package / "py.typed"]):
         files[path.relative_to(REPO / "python").as_posix()] = (path.read_bytes(), 0o644)
     files[f"rayopdf/_lib/{name}"] = (library.read_bytes(), 0o755)
     readme = b""

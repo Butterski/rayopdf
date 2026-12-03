@@ -81,7 +81,7 @@ class RayoPdfToDocument:
                 result = convert(pdf, format=self.format, **self.options)
             except UsageError:
                 raise  # the component's options, not the source
-            except (OSError, RayoPdfError) as error:
+            except RayoPdfError as error:
                 logger.warning("rayopdf could not convert %s, skipping it: %s", base.get("file_path", "a source"),
                                error)
                 continue

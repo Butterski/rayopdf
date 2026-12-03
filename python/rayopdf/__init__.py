@@ -138,6 +138,8 @@ def _pages_flag(pages: Union[int, str, Tuple[Optional[int], Optional[int]]]) -> 
     if isinstance(pages, bool):
         raise TypeError("pages takes an int, a string \"A-B\" or a tuple (first, last)")
     if isinstance(pages, int):
+        if pages < 1:
+            raise UsageError(2, f"invalid page range: {pages}")
         return str(pages)
     if isinstance(pages, str):
         return pages
@@ -176,8 +178,12 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
     if isinstance(source, (bytes, bytearray, memoryview)):
         pdf = bytes(source)
     else:
-        with open(os.fspath(source), "rb") as file:
-            pdf = file.read()
+        path = os.fspath(source)
+        try:
+            with open(path, "rb") as file:
+                pdf = file.read()
+        except OSError as error:
+            raise UnreadableError(3, f"cannot open {os.fsdecode(path)}: {error.strerror or error}") from error
     args = [f"--format={format}", f"--math={math}", f"--furniture={furniture}", f"--tables={tables}",
             f"--quotes={quotes}", f"--small-caps={small_caps}", f"--figure-text={figure_text}",
             f"--json-detail={json_detail}", f"--chunk-overlap={int(chunk_overlap)}", f"--chunk-by={chunk_by}",
@@ -216,6 +222,7 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
     if format == "json":
         data = json.loads(text)
     elif format == "chunks":
-        data = [json.loads(line) for line in text.splitlines() if line]
+        # Lines end at "\n" only: U+2028, U+2029 and U+0085 stay raw inside the JSON strings.
+        data = [json.loads(line) for line in text.split("\n") if line]
     return Result(text, data, report, pages_converted)
 

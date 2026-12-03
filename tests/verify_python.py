@@ -70,6 +70,36 @@ def make_pdf(*texts: str, image: bool = False) -> bytes:
     return bytes(out)
 
 
+def separator_pdf(code_point: int) -> bytes:
+    """A one-page PDF whose Helvetica maps the code of "|" to `code_point` through a ToUnicode
+    CMap, showing "Left|Right"."""
+    cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Separator def\n"
+            b"1 begincodespacerange <00> <FF> endcodespacerange\n"
+            b"2 beginbfrange <20> <7B> <0020> <7D> <7E> <007D> endbfrange\n"
+            b"1 beginbfchar <7C> <%04X> endbfchar\n" % code_point +
+            b"endcmap CMapName currentdict /CMap defineresource pop end end\n")
+    content = b"BT /F1 12 Tf 72 700 Td (Left|Right) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >>"
+        b" /Contents 4 0 R >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>",
+        b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
+
+
 # A stand-in for the part of haystack-ai's API that rayopdf.integrations.haystack uses.
 HAYSTACK_STUB = '''
 import dataclasses
@@ -245,11 +275,22 @@ def main() -> int:
             check(False, "math='tex' raises UsageError")
         except rayopdf.UsageError as error:
             check(error.status == 2 and "--math" in error.message, f"UsageError names the flag: {error.message}")
+        for missing in (Path(work) / "missing.pdf", Path(work)):
+            try:
+                rayopdf.convert(missing)
+                check(False, f"{missing} raises UnreadableError")
+            except rayopdf.UnreadableError as error:
+                check(error.status == 3 and "cannot open" in error.message,
+                      f"UnreadableError carries status 3: {error}")
         try:
-            rayopdf.convert(Path(work) / "missing.pdf")
-            check(False, "a missing file raises")
-        except FileNotFoundError:
-            pass
+            rayopdf.convert(pdf_path, pages=-1)
+            check(False, "pages=-1 raises UsageError")
+        except rayopdf.UsageError as error:
+            check(error.status == 2 and "-1" in error.message, f"pages=-1: {error}")
+        # Chunks are lines ending at "\n" only: a line separator inside a string is no line end.
+        separator = rayopdf.convert(separator_pdf(0x2028), format="chunks")
+        check(len(separator.data) == 1 and "\u2028" in separator.data[0]["markdown"],
+              f"chunks keep U+2028 inside a string: {separator.text!r}")
         picture_path = Path(work) / "picture.pdf"
         picture_path.write_bytes(make_pdf("A picture from Python", image=True))
         if os.name == "posix" and os.geteuid() != 0:
