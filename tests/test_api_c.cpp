@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Core tests of the C ABI of include/rayopdf/rayopdf_c.h (src/api/c/, codes 1955-1959 and
+// Core tests of the C ABI of include/rayopdf/rayopdf_c.h (src/api/c/, codes 1955-1962 and
 // 1965).
 #include "check.h"
 #include "pdf_builder.h"
@@ -97,6 +97,36 @@ void TestUnwritableImages() {
 #endif
 }
 
+void TestNullArguments() {
+    // No input bytes are no null input: the null argument list is what is wrong.
+    rayopdf_output out;
+    const int status = rayopdf_convert(nullptr, 0, nullptr, 1, &out);
+    RAYOPDF_CHECK(status == 2 && out.status == 2 && std::strcmp(out.error, "the arguments are null") == 0, 1960);
+    rayopdf_output_free(&out);
+}
+
+void TestWindowsImageLinks() {
+#ifdef _WIN32
+    // --images=DIR with '\' links DIR's files with '/' (a URL path), the files still in DIR.
+    std::string folder;
+    RAYOPDF_CHECK(TestFiles::MakeTemporaryDirectory("rayopdf-capi-", folder), 1961);
+    const std::string pdf = Test::PicturePage("Text above a picture");
+    const std::string images = "--images=" + folder + "\\img";
+    const char* args[] = {images.c_str()};
+    rayopdf_output out;
+    const int status = rayopdf_convert(pdf.data(), pdf.size(), args, 1, &out);
+    const std::string text = status == 0 ? std::string(out.text, out.text_size) : std::string();
+    rayopdf_output_free(&out);
+    RAYOPDF_CHECK(status == 0 && text.find(folder + "/img/p1-1.png)") != std::string::npos &&
+                      text.find('\\') == std::string::npos,
+                  1961);
+    RAYOPDF_CHECK(TestFiles::RemoveFile(folder + "\\img\\p1-1.png"), 1962);
+    std::wstring wide;
+    if (TestFiles::Widen(folder + "\\img", wide)) RemoveDirectoryW(wide.c_str());
+    if (TestFiles::Widen(folder, wide)) RemoveDirectoryW(wide.c_str());
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -106,5 +136,7 @@ int main() {
     TestCorrupt();
     TestFreeTwice();
     TestUnwritableImages();
+    TestNullArguments();
+    TestWindowsImageLinks();
     return 0;
 }

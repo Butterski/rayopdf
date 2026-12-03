@@ -8,6 +8,7 @@
 #include "api/flags.h"
 #include "common/batch.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -75,6 +76,10 @@ bool ParseArgs(const char* const* args, size_t count, Layout::ConvertOptions& op
     if (document.imagesGiven && document.images != "none") {
         options.imageDirectory = document.images;
         options.imageLinkPrefix = document.images;
+#ifdef _WIN32
+        // A link is a URL path: Windows' separators become '/'.
+        std::replace(options.imageLinkPrefix.begin(), options.imageLinkPrefix.end(), '\\', '/');
+#endif
         if (options.imageLinkPrefix.back() != '/') options.imageLinkPrefix += '/';
     }
     return true;
@@ -88,7 +93,8 @@ int rayopdf_convert(const void* pdf, size_t pdf_size, const char* const* args, s
                     rayopdf_output* out) {
     if (out == nullptr) return kUsage;
     if ((pdf == nullptr && pdf_size != 0) || (args == nullptr && arg_count != 0)) {
-        return Finish(out, kUsage, 0, {}, {}, pdf == nullptr ? "the input is null" : "the arguments are null");
+        return Finish(out, kUsage, 0, {}, {},
+                      pdf == nullptr && pdf_size != 0 ? "the input is null" : "the arguments are null");
     }
     Layout::ConvertOptions options;
     std::string password;
