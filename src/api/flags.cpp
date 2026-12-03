@@ -229,6 +229,16 @@ FlagStatus ParseDocumentFlag(std::string_view arg, DocumentOptions& options, std
             error = "--figure-text takes keep or drop: " + std::string(mode);
             return FlagStatus::Invalid;
         }
+    } else if (StartsWith(arg, "--figures=")) {
+        const std::string_view mode = arg.substr(10);
+        if (mode == "none") {
+            options.convert.figures = Layout::FigureFormat::None;
+        } else if (mode == "png") {
+            options.convert.figures = Layout::FigureFormat::Png;
+        } else {
+            error = "--figures takes none or png: " + std::string(mode);
+            return FlagStatus::Invalid;
+        }
     } else {
         return FlagStatus::Unknown;
     }

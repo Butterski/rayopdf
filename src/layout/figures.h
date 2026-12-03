@@ -32,6 +32,11 @@ struct FigureRegion {
 // figureStrokes found on the first call).
 void FigureRegions(PageData& page, std::vector<FigureRegion>& regions);
 
+// The regions of the page's drawings, for a vector figure written as an image (--figures,
+// layout/figure_render.h): none on a page without a figure's caption (as MarkFigureText reads it),
+// else FigureRegions less the regions that are an image's own box.
+void DrawingRegions(PageData& page, std::vector<FigureRegion>& regions);
+
 // Flags kLineFigure on the upright lines of text standing in a figure region or within two ems of
 // it: a figure's own text (tick labels, legends, axis titles, the labels of a diagram).
 void MarkFigureText(PageData& page);

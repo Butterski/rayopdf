@@ -381,21 +381,21 @@ void FigureRegions(PageData& page, std::vector<FigureRegion>& regions) {
             bounded = add(k.x0, k.y0, k.x1, k.y1);
         }
     for (const ImageBox& im : page.images)
-        if (bounded && !im.ocrTable && std::isfinite(im.x0) && std::isfinite(im.y0) && std::isfinite(im.x1) &&
-            std::isfinite(im.y1))
+        if (bounded && !im.ocrTable && !im.figure && std::isfinite(im.x0) && std::isfinite(im.y0) &&
+            std::isfinite(im.x1) && std::isfinite(im.y1))
             bounded = add(Fmax(im.x0, 0.0f), Fmax(im.y0, 0.0f), Fmin(im.x1, width), Fmin(im.y1, height));
     if (!bounded) regions.clear();
 }
 
-void MarkFigureText(PageData& page) {
-    // Only a page with a figure's caption is searched: its text matters where it stands among
-    // prose, and the search costs a pass over the drawing's cells. A caption's line starts with
-    // "fig" ("Figure 3", "Fig. 2", "FIG. 1"), or with another figure label IsCaption reads
-    // ("Chart 4", "Exhibit 1", "Graph 2", "Diagram 5"; a table's is no figure's), whose text is
-    // built only when its first three letters are a label's.
-    bool captioned = false;
+namespace {
+
+// Whether the page holds a figure's caption. A caption's line starts with "fig" ("Figure 3", "Fig.
+// 2", "FIG. 1"), or with another figure label IsCaption reads ("Chart 4", "Exhibit 1", "Graph 2",
+// "Diagram 5"; a table's is no figure's), whose text is built only when its first three letters
+// are a label's.
+RAYOPDF_HOT_INLINE bool HasFigureCaption(const PageData& page) {
     std::string text;
-    for (size_t i = 0; i < page.lines.size() && !captioned; ++i) {
+    for (size_t i = 0; i < page.lines.size(); ++i) {
         const Line& l = page.lines[i];
         if (l.dir != 0 || l.count < 3) continue;
         // The first three letters, one at a time: most lines' first letter starts no label.
@@ -409,14 +409,37 @@ void MarkFigureText(PageData& page) {
         }
         if (k < 3) continue;
         const std::string_view first(head, 3);
-        if (first == "fig") {
-            captioned = true;
-        } else if (first == "cha" || first == "exh" || first == "gra" || first == "dia") {
+        if (first == "fig") return true;
+        if (first == "cha" || first == "exh" || first == "gra" || first == "dia") {
             LineText(page, l, text);
-            captioned = IsCaption(text);
+            if (IsCaption(text)) return true;
         }
     }
-    if (!captioned) return;
+    return false;
+}
+
+} // namespace
+
+void DrawingRegions(PageData& page, std::vector<FigureRegion>& regions) {
+    regions.clear();
+    if (!HasFigureCaption(page)) return;
+    FigureRegions(page, regions);
+    // A region that is an image's box is that image, written as itself.
+    const float width = page.width, height = page.height;
+    const auto picture = [&](const FigureRegion& r) {
+        for (const ImageBox& im : page.images)
+            if (!im.ocrTable && !im.figure && r.x0 == Fmax(im.x0, 0.0f) && r.y0 == Fmax(im.y0, 0.0f) &&
+                r.x1 == Fmin(im.x1, width) && r.y1 == Fmin(im.y1, height))
+                return true;
+        return false;
+    };
+    regions.erase(std::remove_if(regions.begin(), regions.end(), picture), regions.end());
+}
+
+void MarkFigureText(PageData& page) {
+    // Only a page with a figure's caption is searched: its text matters where it stands among
+    // prose, and the search costs a pass over the drawing's cells.
+    if (!HasFigureCaption(page)) return;
     std::vector<FigureRegion>& regions = PerThread<FigureMarks>().regions;
     FigureRegions(page, regions);
     if (regions.empty()) return;

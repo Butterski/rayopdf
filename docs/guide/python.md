@@ -57,6 +57,7 @@ latex = rayopdf.convert("paper.pdf", math="latex", pages="1-3").text
 | `quotes` | `"keep"` | `"keep"`, `"ascii"` |
 | `small_caps` | `"lower"` | `"lower"`, `"keep"` |
 | `figure_text` | `"keep"` | `"keep"`, `"drop"` |
+| `figures` | `"none"` | `"none"`, `"png"`: each captioned vector figure also as a PNG image (with `images`) |
 | `chunk_chars` | 4,000 | 256 to 1,000,000 bytes a chunk |
 | `chunk_overlap` | 0 | bytes of the chunk before each chunk begins with (at most half of `chunk_chars`) |
 | `chunk_by` | `"size"` | `"size"`, `"page"`: with `format="chunks"`, a chunk also ends at every page |

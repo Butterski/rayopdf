@@ -588,6 +588,55 @@ def check_html(c: Checker, work: Path, hello: str) -> None:
             "markdown" not in answer, repr(answer)[:300])
 
 
+def plot_content() -> bytes:
+    """A captioned plot drawn with paths: two axes with ten ticks each, a curve of ten segments and a
+    red bar, its tick labels and caption in Helvetica, prose above it."""
+    parts = [b"BT /F1 11 Tf 72 680 Td (The plot below shows the series of the test.) Tj ET",
+             b"0 G 1 w 100 400 m 400 400 l S 100 400 m 100 600 l S"]
+    for i in range(1, 11):
+        x, y = 100 + 30 * i, 400 + 20 * i
+        parts.append(b"%d 396 m %d 400 l S 96 %d m 100 %d l S" % (x, x, y, y))
+    parts.append(b"100 500 m " + b" ".join(b"%d %d l" % (130 + 30 * i, 580 if i % 2 else 520) for i in range(10)) +
+                 b" S")
+    parts.append(b"1 0 0 rg 150 400 20 70 re f 0 g")
+    parts.append(b"BT /F1 8 Tf 127 384 Td (10) Tj 57 0 Td (20) Tj ET")
+    parts.append(b"BT /F1 10 Tf 100 360 Td (Figure 1: Growth of the series.) Tj ET")
+    return b"\n".join(parts)
+
+
+def check_figures(c: Checker, work: Path) -> None:
+    """--figures=png writes a captioned vector figure as an image beside the Markdown and links it
+    before its caption; none (the default), --images=none and standard output write none and
+    change nothing; a bad value is a usage error; serve requests take it."""
+    plot = c.write("plot.pdf", build_pdf(plot_content()))
+    out = work / "figures"
+    out.mkdir()
+    r = c.run("--convert", plot, str(out / "plot.md"), "--figures=png")
+    markdown = (out / "plot.md").read_text(encoding="utf-8") if (out / "plot.md").is_file() else ""
+    image = out / "plot-images" / "p1-1.png"
+    link = markdown.find("](plot-images/p1-1.png)")
+    c.check("--figures=png writes the figure", r.returncode == 0 and image.is_file() and
+            image.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and 0 <= link < markdown.find("Figure 1:"),
+            f"{r.returncode} {markdown!r} {r.stderr!r}")
+    r = c.run("--convert", plot, str(out / "plain.md"))
+    r2 = c.run("--convert", plot, str(out / "none.md"), "--figures=none")
+    plain = (out / "plain.md").read_bytes() if (out / "plain.md").is_file() else b"-"
+    c.check("--figures=none is the default", r.returncode == 0 and r2.returncode == 0 and
+            plain == (out / "none.md").read_bytes() and b"](" not in plain and
+            not (out / "plain-images").exists() and not (out / "none-images").exists())
+    c.check("the figure's link is all --figures=png adds",
+            markdown.replace("![](plot-images/p1-1.png)\n\n", "") == plain.decode("utf-8"), repr(markdown))
+    r = c.run("--convert", plot, "-", "--figures=png")
+    r2 = c.run("--convert", plot, str(out / "noimages.md"), "--figures=png", "--images=none")
+    c.check("no figure without images", r.returncode == 0 and r.stdout == plain and r2.returncode == 0 and
+            (out / "noimages.md").read_bytes() == plain and not (out / "noimages-images").exists())
+    c.check("bad --figures", c.run("--convert", plot, "-", "--figures=svg").returncode == 2)
+    request = json.dumps({"id": 1, "input": plot, "output": str(out / "served.md"), "args": ["--figures=png"]})
+    lines = records(c.run("--serve", "--json", stdin=request.encode() + b"\n").stdout)
+    c.check("serve takes --figures", len(lines) == 2 and lines[1].get("code") == 0 and
+            (out / "served-images" / "p1-1.png").is_file(), repr(lines)[:300])
+
+
 def check_standard_input(c: Checker, work: Path, hello: str, emulated: bool) -> None:
     """IN.pdf "-": --convert and --inspect read the PDF from standard input, with the output and
     record of the file; empty input is not a PDF; a failed read is an unreadable input, not the end
@@ -784,6 +833,7 @@ def main() -> int:
             c.check("picture to /dev/null", r.returncode == 0, f"{r.returncode} {r.stderr!r}")
 
         check_output_features(c, work, hello)
+        check_figures(c, work)
         check_chunks(c, work, hello)
         check_inspect(c, work, hello)
         check_text(c, work, hello)

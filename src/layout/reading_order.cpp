@@ -1916,7 +1916,7 @@ void AddObstacles(PageData& page, std::vector<uint32_t>& items) {
     for (const ImageBox& image : page.images) {
         if (added >= kMaxObstacles) break;
         const float area = (image.x1 - image.x0) * (image.y1 - image.y0);
-        if (!(area >= kObstacleMinShare * pageArea) || area >= kObstacleMaxShare * pageArea) continue;
+        if (!(area >= kObstacleMinShare * pageArea) || area >= kObstacleMaxShare * pageArea || image.figure) continue;
         bool covered = false;
         for (size_t k = 0; k < items.size() && !covered; ++k) {
             const Line& l = page.lines[items[k]];

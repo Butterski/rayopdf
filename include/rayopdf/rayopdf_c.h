@@ -46,7 +46,8 @@ typedef struct rayopdf_output {
 // `rayopdf --convert` (--password=PW, --pages=A-B, --format=..., --math=..., --chunk-chars=N,
 // --chunk-overlap=N, --chunk-by=..., --json-detail=..., --page-markers, --front-matter,
 // --furniture=..., --plain, --tables=..., --quotes=..., --small-caps=..., --figure-text=...,
-// --no-exact, --annotations=..., --no-annotations,
+// --figures=... (png: captioned vector figures as images, with --images=DIR), --no-exact,
+// --annotations=..., --no-annotations,
 // --no-structure, --ocr=..., --ocr-addon=PATH), --workers=N (1-64 page threads, default 1; always
 // 1 in the WebAssembly module), --images=DIR (image files written to DIR and linked as
 // DIR/NAME; default and --images=none: no images) and --image-links=PREFIX (the files of

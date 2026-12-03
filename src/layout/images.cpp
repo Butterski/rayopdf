@@ -5,6 +5,7 @@
 #include "common/file.h"
 #include "common/minmax.h"
 #include "image/image.h"
+#include "layout/figure_render.h"
 #include "layout/page_pool.h"
 #include "pdf/content_lexer.h"
 
@@ -133,6 +134,7 @@ Image::Status Encode(const Document& document, const PageData& page, const Image
         return Image::EncodeXObject(document, image.xobject, image.resources, out, Image::kDefaultMaxPixels, sink,
                                     parallel);
     }
+    if (image.figure) return RenderFigure(document, page, image, out, sink);
     // An inline image: its source, BI to EI, read again.
     ContentLexer lexer(std::string_view(page.inlineImages).substr(image.inlineData, image.inlineLength));
     std::string_view op;
@@ -289,6 +291,8 @@ bool InsertInline(PageData& page, uint32_t index, std::string& link) {
 
 void PlaceImages(std::vector<PageData>& pages, const ImageOutput& output, ConvertReport& report) {
     if (!output.document || output.directory.empty()) return;
+    if (output.figures != FigureFormat::None)
+        AddFigureImages(pages, report.structure == StructureUse::Used, output.pool, report);
     const size_t n = pages.size();
 
     // Decoration: small images and page backgrounds behind text.
@@ -303,8 +307,9 @@ void PlaceImages(std::vector<PageData>& pages, const ImageOutput& output, Conver
             const bool tooFewPixels = (image.width > 0 && image.width < kMinPixels) ||
                                       (image.height > 0 && image.height < kMinPixels);
             bool small = Area(image) < kMinAreaShare * pageArea || tooFewPixels;
-            // An image set in a line of text (an icon in a sentence) is content, however small.
-            if (small && !tooFewPixels && inlineChecks < kMaxInlineChecks) {
+            // An image set in a line of text (an icon in a sentence) is content, however small; a
+            // figure never is.
+            if (small && !tooFewPixels && !image.figure && inlineChecks < kMaxInlineChecks) {
                 inlineChecks++;
                 image.line = InlineLine(page, image);
                 if (image.line >= 0) small = false;
@@ -458,13 +463,16 @@ void PlaceImages(std::vector<PageData>& pages, const ImageOutput& output, Conver
     }
 
     // Anchors: one line per placement, ordered with the text; an inline image becomes a glyph of
-    // its line instead, at its place along the baseline.
+    // its line instead, at its place along the baseline. A figure (--figures) gets its block once
+    // the text's blocks are made (PlaceFigureBlocks), unless a structure tree places it.
     std::string link;
+    const bool tree = report.structure == StructureUse::Used;
     for (PageData& page : pages) {
         for (uint32_t i = 0; i < page.images.size(); ++i) {
             const ImageBox& image = page.images[i];
             if (image.state != ImageState::Written && image.state != ImageState::Failed) continue;
             if (image.state == ImageState::Written && image.line >= 0 && InsertInline(page, i, link)) continue;
+            if (image.figure && !tree) continue;
             Line anchor;
             anchor.u0 = image.x0, anchor.u1 = image.x1, anchor.vb = image.y0, anchor.vt = image.y1;
             anchor.baseline = image.y0;

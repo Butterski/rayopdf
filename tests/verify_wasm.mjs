@@ -20,10 +20,11 @@ if (at < 0 || at + 1 >= process.argv.length) {
 }
 const core = process.argv[at + 1];
 
-// A one-page PDF showing `text` in Helvetica, with a 64x64 RGB image drawn when `image`.
-function onePagePdf(text, image = false) {
+// A one-page PDF showing `text` in Helvetica, with a 64x64 RGB image drawn when `image`; with
+// `page`, that content instead of `text`.
+function onePagePdf(text, image = false, page = null) {
   const draw = image ? "q 128 0 0 128 72 500 cm /Im1 Do Q " : "";
-  const content = deflateSync(Buffer.from(`${draw}BT /F1 12 Tf 72 700 Td (${text}) Tj ET`, "latin1"));
+  const content = deflateSync(Buffer.from(page ?? `${draw}BT /F1 12 Tf 72 700 Td (${text}) Tj ET`, "latin1"));
   const parts = [
     Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"),
     Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
@@ -111,8 +112,21 @@ try {
     check(taken.length === 1 && result.text.includes(`](${folder}/${taken[0]})`),
       `images: "${folder}" gives one image linked as ${folder}/NAME: ${taken} ${result.text}`);
   }
+  // A captioned plot drawn with paths: axes, ten ticks on each, a curve, labels and the caption.
+  let plot = "0 G 1 w 100 400 m 400 400 l S 100 400 m 100 600 l S\n";
+  for (let i = 1; i <= 10; i++) plot += `${100 + 30 * i} 396 m ${100 + 30 * i} 400 l S 96 ${400 + 20 * i} m 100 ${400 + 20 * i} l S\n`;
+  plot += "100 500 m";
+  for (let i = 0; i < 10; i++) plot += ` ${130 + 30 * i} ${i % 2 ? 580 : 520} l`;
+  plot += " S\nBT /F1 8 Tf 127 384 Td (10) Tj 57 0 Td (20) Tj ET\nBT /F1 10 Tf 100 360 Td (Figure 1: Growth.) Tj ET";
+  const plotPdf = onePagePdf("", false, plot);
+  result = await rayopdf.convert(plotPdf, { images: true, figures: "png" });
+  check(result.images.size === 1 && result.text.includes("](images/p1-1.png)") &&
+    result.images.get("p1-1.png")?.[1] === 0x50, `figures png: one image in the Map: ${[...result.images.keys()]}`);
+  result = await rayopdf.convert(plotPdf, { images: true });
+  check(result.images.size === 0 && !result.text.includes("]("), "no figure by default");
   for (const [input, options, status, what] of [
     [new TextEncoder().encode("not a pdf"), {}, 10, "corrupt input"],
+    [pdf, { figures: "svg" }, 2, "a bad figures value"],
     [pdf, { math: "tex" }, 2, "a bad option"],
     [pdf, { pages: -1 }, 2, "a page number below 1"],
   ]) {

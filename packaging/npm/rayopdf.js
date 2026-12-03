@@ -40,6 +40,7 @@ function flags(options, imageFolder) {
     `--quotes=${options.quotes ?? "keep"}`,
     `--small-caps=${options.smallCaps ?? "lower"}`,
     `--figure-text=${options.figureText ?? "keep"}`,
+    `--figures=${options.figures ?? "none"}`,
     `--json-detail=${options.jsonDetail ?? "blocks"}`,
     `--ocr=${options.ocr ?? "off"}`,
   ];

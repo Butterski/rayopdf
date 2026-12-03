@@ -32,8 +32,8 @@ class RayoPdfReader(BaseReader):
     pages [first, last] and heading_path (and overlap with chunk_overlap) over `extra_info`. With
     `describe_image(target, data)`, the images are converted in memory and each image link's text
     is what the callable returns for the image (None keeps it). Other keyword arguments are
-    rayopdf.convert's options (chunk_chars, chunk_overlap, chunk_by, password, math, plain, ...),
-    not `format`."""
+    rayopdf.convert's options (chunk_chars, chunk_overlap, chunk_by, password, math, plain, images
+    and figures, ...), not `format`."""
 
     def __init__(self, *, describe_image: Optional[Callable[[str, bytes], Optional[str]]] = None,
                  **options: Any) -> None:

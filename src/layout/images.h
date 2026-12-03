@@ -32,6 +32,9 @@ struct ImageOutput {
     // and PlaceImages makes one when the images are worth it.
     PagePool* pool = nullptr;
     unsigned pageWorkers = 1;
+    // Captioned vector figures written as images too (layout/figure_render.h): added to the
+    // pages' images first, then written as the others are.
+    FigureFormat figures = FigureFormat::None;
 };
 
 // Decides, writes and anchors the images of `pages` (after BuildLines and header/footer removal,

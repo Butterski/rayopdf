@@ -210,6 +210,7 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
     images.linkPrefix = options.imageLinkPrefix;
     images.pool = pool.get();
     images.pageWorkers = options.pageWorkers;
+    images.figures = options.figures;
     // JSON, page markers, plain text, HTML tables, kept furniture, ASCII quotes, small capitals as
     // printed and figure text left out: what the writer writes instead of the default Markdown.
     const bool json = options.format == OutputFormat::Json;
@@ -257,11 +258,13 @@ void Convert(const Document& document, const ConvertOptions& options, std::strin
         if (options.firstPage > 1 || (options.lastPage > 0 && options.lastPage < count)) use = ExactUse::Pages;
     }
     // JSON, page markers, plain text, HTML or pipe tables, kept furniture, ASCII quotes, small
-    // capitals as printed and figure text left out need the pages' layout.
+    // capitals as printed, figure text left out and figures written as images need the pages'
+    // layout.
     if (use == ExactUse::Used && (options.format != OutputFormat::Markdown || options.pageMarkers || options.plain ||
                                   options.tables != TableFormat::Auto || options.furniture == Furniture::Keep ||
                                   options.quotes == Quotes::Ascii || options.smallCaps == SmallCaps::Keep ||
-                                  options.figureText == FigureText::Drop))
+                                  options.figureText == FigureText::Drop ||
+                                  (options.figures != FigureFormat::None && !options.imageDirectory.empty())))
         use = ExactUse::Format;
     std::unique_ptr<Conversion> conversion;
     if (use == ExactUse::Used) {

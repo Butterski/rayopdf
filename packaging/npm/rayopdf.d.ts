@@ -16,6 +16,8 @@ export interface ConvertOptions {
   smallCaps?: "lower" | "keep";
   /** A figure's own text (tick labels, legends, the labels of a diagram) as paragraphs (default), or left out. */
   figureText?: "keep" | "drop";
+  /** Captioned vector figures (plots, diagrams) also written as PNG images beside the other images ("png", with images), or not (default). */
+  figures?: "none" | "png";
   /** OCR needs the native add-on, which WebAssembly cannot start: "auto" and "force" find none. */
   ocr?: "off" | "auto" | "force";
   /** User or owner password of an encrypted PDF. */

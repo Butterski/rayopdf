@@ -9,6 +9,7 @@
 //                                   [--page-markers] [--front-matter] [--furniture=drop|keep] [--plain]
 //                                   [--tables=auto|html|pipe|pipe-latex]
 //                                   [--quotes=keep|ascii] [--small-caps=lower|keep] [--figure-text=keep|drop]
+//                                   [--figures=none|png]
 //   rayopdf --batch IN-FOLDER OUT-FOLDER [--recursive] [--skip-unchanged] [--report[=FILE]]
 //                                        [--workers=N] [--images=none] [--password=PW] ...
 //   rayopdf --serve --json [--workers=N] [--images=none] [--password=PW] ...
@@ -167,6 +168,9 @@ void PrintUsage(std::FILE* out) {
         "  --figure-text=MODE keep (default): a figure's own text (tick labels, legends, the\n"
         "                     labels of a diagram) as paragraphs; drop: left out, captions and\n"
         "                     sentences beside a figure kept\n"
+        "  --figures=MODE     none (default): a vector figure's drawing is not written; png:\n"
+        "                     each captioned vector figure (a plot, a diagram) as a PNG image\n"
+        "                     beside the other images (not with --images=none)\n"
         "  --ocr=MODE         auto (default): OCR pages and images whose text the file lacks, when\n"
         "                     the rayopdf-ocr add-on is installed; off: never; force: every page\n"
         "                     image and large image, replacing an existing invisible text layer\n"

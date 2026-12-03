@@ -2,16 +2,19 @@
 // Core tests of src/layout/tables: lattice, partially ruled and borderless tables on pages built
 // glyph by glyph, the false tables that must not appear (prose in two columns, lists), a table
 // between columns of text, and hostile rulings; and vector figures painted as images (the figure
-// paint modes of layout/ocr_paint.h). Exit codes 550-599, 850-899, 1700-1749, 2300-2349 and
-// 2850-2899.
+// paint modes of layout/ocr_paint.h) and written as images (--figures=png, layout/figure_render.h).
+// Exit codes 550-599, 850-899, 1700-1749, 2300-2349 and 2850-2899.
 //
 // `test_layout_tables --dump FILE.pdf [PAGE]` prints the rulings and tables found on the pages of
 // a PDF (a development aid; RAYOPDF_DUMP_LATEX=1 prepares the glyphs as --math=latex does).
 #include "check.h"
 #include "pdf_builder.h"
+#include "test_files.h"
 
 #include "common/file.h"
 #include "common/utf8.h"
+#include "layout/convert.h"
+#include "layout/figure_render.h"
 #include "layout/figures.h"
 #include "layout/interpreter.h"
 #include "layout/lines.h"
@@ -24,6 +27,7 @@
 #include "layout/word_box.h"
 #include "text/font.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -3634,6 +3638,203 @@ void TestFigurePaint() {
     RAYOPDF_CHECK(gray.At(0, 30, 30) == 128 && gray.At(0, 50, 80) == 0 && gray.At(0, 95, 95) == 255, 2853);
 }
 
+// A page (`pageCount` of them, alike) with a captioned plot: two axes, ten ticks on each, a curve
+// of ten segments, red bars, a blue square clipped by `re W n`, a black square at /ca 0.5, and
+// tick labels 1 2 3 in an inline Type 3 font whose glyphs are filled squares; prose above and
+// below, and with `caption` "Figure 1: ..." in Helvetica under the plot.
+std::string FigurePdf(bool caption, int pageCount = 1) {
+    Test::PdfBuilder b;
+    const int catalog = b.Reserve();
+    const int pages = b.Reserve();
+    const auto ref = [](int n) { return std::to_string(n) + " 0 R"; };
+    const std::string square = "1000 0 0 0 800 800 d1 0 0 800 800 re f";
+    const int one = b.AddStream("", square), two = b.AddStream("", square), three = b.AddStream("", square);
+    const int type3 = b.Add("<< /Type /Font /Subtype /Type3 /FontBBox [0 0 800 800] /FontMatrix [0.001 0 0 0.001 0 0]"
+                            " /CharProcs << /one " + ref(one) + " /two " + ref(two) + " /three " + ref(three) + " >>"
+                            " /Encoding << /Type /Encoding /Differences [49 /one /two /three] >>"
+                            " /FirstChar 49 /LastChar 51 /Widths [1000 1000 1000] >>");
+    std::string c = "BT /F1 11 Tf 72 680 Td (The measurements below come from the test series of this report.) Tj ET\n"
+                    "0 G 1 w 100 400 m 400 400 l S 100 400 m 100 600 l S\n";
+    for (int i = 1; i <= 10; ++i) {
+        const std::string x = std::to_string(100 + 30 * i), y = std::to_string(400 + 20 * i);
+        c += x + " 396 m " + x + " 400 l S 96 " + y + " m 100 " + y + " l S\n";
+    }
+    c += "100 400 m";  // the curve spans the axes: its box holds the ticks' cells too
+    for (int i = 0; i < 10; ++i) c += " " + std::to_string(130 + 30 * i) + (i % 2 ? " 600" : " 450") + " l";
+    c += " S\n"
+         "1 0 0 rg 150 400 20 70 re f 250 400 20 50 re f\n"
+         "q 300 400 50 50 re W n 0 0 1 rg 290 390 100 100 re f Q\n"
+         "q /Half gs 0 g 320 500 30 30 re f Q\n"
+         "0 g BT /F2 8 Tf 127 384 Td (1) Tj 57 0 Td (2) Tj 60 0 Td (3) Tj ET\n";
+    if (caption) c += "BT /F1 10 Tf 100 360 Td (Figure 1: Growth of the test series over ten runs.) Tj ET\n";
+    c += "BT /F1 11 Tf 72 320 Td (The series grows in every run, as the figure shows.) Tj ET\n";
+    const int stream = b.AddFlateStream("", c);
+    const std::string resources = "<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 " +
+                                  ref(type3) + " >> /ExtGState << /Half << /ca 0.5 >> >> >>";
+    std::string kids;
+    for (int p = 0; p < pageCount; ++p)
+        kids += ref(b.Add("<< /Type /Page /Parent " + ref(pages) + " /MediaBox [0 0 612 792] /Resources " + resources +
+                          " /Contents " + ref(stream) + " >>")) + " ";
+    b.Set(catalog, "<< /Type /Catalog /Pages " + ref(pages) + " >>");
+    b.Set(pages, "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(pageCount) + " >>");
+    return b.Build(catalog);
+}
+
+// A conversion with images written to a temporary folder as media/NAME, and the files it wrote
+// (name, bytes) in name order; the folder is removed.
+struct FigureRun {
+    std::string out;
+    ConvertReport report;
+    std::vector<std::pair<std::string, std::string>> files;
+};
+
+FigureRun ConvertFigures(const std::string& pdf, FigureFormat figures, OutputFormat format = OutputFormat::Markdown,
+                         unsigned workers = 1, FigureText text = FigureText::Keep) {
+    std::unique_ptr<Document> doc;
+    RAYOPDF_CHECK(Document::Open(pdf, "", doc) == OpenStatus::Ok, 2854);
+    std::string directory;
+    RAYOPDF_CHECK(TestFiles::MakeTemporaryDirectory("rayopdf-test-figures-", directory), 2854);
+    ConvertOptions options;
+    options.imageDirectory = directory + "/media";
+    options.imageLinkPrefix = "media/";
+    options.figures = figures;
+    options.format = format;
+    options.pageWorkers = workers;
+    options.figureText = text;
+    FigureRun run;
+    Convert(*doc, options, run.out, run.report);
+    std::vector<File::DirectoryEntry> entries;
+    if (File::ListDirectory(options.imageDirectory, entries)) {
+        std::sort(entries.begin(), entries.end(),
+                  [](const File::DirectoryEntry& a, const File::DirectoryEntry& b) { return a.name < b.name; });
+        for (const File::DirectoryEntry& entry : entries) {
+            const std::string path = options.imageDirectory + "/" + entry.name;
+            File::InputFile input;
+            RAYOPDF_CHECK(input.Open(path, 1u << 24) == File::ReadStatus::Ok, 2854);
+            run.files.emplace_back(entry.name, std::string(input.Bytes()));
+            TestFiles::RemoveFile(path);
+        }
+        RAYOPDF_CHECK(File::RemoveEmptyDirectory(options.imageDirectory), 2854);
+    }
+    RAYOPDF_CHECK(File::RemoveEmptyDirectory(directory), 2854);
+    return run;
+}
+
+// The pages of `pdf` interpreted, their lines built and their figures added.
+struct FigurePages {
+    std::unique_ptr<Document> doc;
+    std::vector<PageData> pages;
+};
+
+void ReadFigurePages(const std::string& pdf, FigurePages& out) {
+    RAYOPDF_CHECK(Document::Open(pdf, "", out.doc) == OpenStatus::Ok, 2857);
+    Text::FontCache fonts(*out.doc);
+    out.pages.resize(static_cast<size_t>(out.doc->PageCount()));
+    for (size_t i = 0; i < out.pages.size(); ++i) {
+        PageStats stats;
+        InterpretPage(*out.doc, fonts, static_cast<int>(i), AnnotationMode::All, nullptr, out.pages[i], stats);
+        BuildLines(out.pages[i]);
+    }
+    ConvertReport report;
+    AddFigureImages(out.pages, false, nullptr, report);
+}
+
+// A painted figure's value of `plane` (0 red or gray, 1 green, 2 blue) at the point (x, y).
+int FigurePixel(const OcrCanvas& canvas, const ColourPlanes& colour, int plane, float x, float y) {
+    const size_t px = static_cast<size_t>((x - canvas.x0) * canvas.scale);
+    const size_t py = static_cast<size_t>((canvas.y1 - y) * canvas.scale);
+    const std::string& p = plane == 0 || colour.green.empty() ? canvas.pixels : plane == 1 ? colour.green : colour.blue;
+    return static_cast<uint8_t>(p[py * canvas.width + px]);
+}
+
+uint32_t BigEndian(const std::string& s, size_t at) {
+    return uint32_t(uint8_t(s[at])) << 24 | uint32_t(uint8_t(s[at + 1])) << 16 | uint32_t(uint8_t(s[at + 2])) << 8 |
+           uint32_t(uint8_t(s[at + 3]));
+}
+
+void TestFigureImages() {
+    const std::string pdf = FigurePdf(true);
+    // The plot as an image before its caption.
+    const FigureRun png = ConvertFigures(pdf, FigureFormat::Png);
+    Show("figure as an image", png.out);
+    const size_t link = png.out.find("![](media/p1-1.png)");
+    RAYOPDF_CHECK(link != std::string::npos && link < png.out.find("Figure 1:") && png.report.images == 1 &&
+                      png.files.size() == 1 && png.files[0].first == "p1-1.png",
+                  2854);
+    // A PNG of the canvas FigureCanvasSize gives the figure's region, in RGB (the bars are red).
+    FigurePages read;
+    ReadFigurePages(pdf, read);
+    const PageData& page = read.pages[0];
+    RAYOPDF_CHECK(page.images.size() == 1 && page.images[0].figure, 2855);
+    const ImageBox& figure = page.images[0];
+    RAYOPDF_CHECK(figure.x0 <= 96 && figure.x1 >= 400 && figure.y0 <= 384 && figure.y1 >= 600 && figure.y0 > 362 &&
+                      figure.identity % 2 == 0,
+                  2855);
+    float scale = 0;
+    uint32_t w = 0, h = 0;
+    RAYOPDF_CHECK(FigureCanvasSize(figure.x0, figure.y0, figure.x1, figure.y1, scale, w, h) && scale == kFigureScale &&
+                      w == figure.width && h == figure.height,
+                  2855);
+    const std::string& file = png.files[0].second;
+    RAYOPDF_CHECK(file.size() > 33 && file.compare(0, 8, "\x89PNG\r\n\x1a\n") == 0 && BigEndian(file, 16) == w &&
+                      BigEndian(file, 20) == h && file[24] == 8 && file[25] == 2,
+                  2855);
+    // --figures=none: the Markdown without the option, and no file.
+    const FigureRun none = ConvertFigures(pdf, FigureFormat::None);
+    RAYOPDF_CHECK(none.files.empty() && none.report.images == 0 && none.out.find("![](") == std::string::npos, 2856);
+    // The pixels: a bar red, the paper white, a Type 3 label black, the clipped square blue inside
+    // its clip only, the square at /ca 0.5 half gray.
+    OcrCanvas canvas;
+    ColourPlanes colour;
+    RAYOPDF_CHECK(PaintFigure(*read.doc, page, figure, canvas, colour) && canvas.width == w && canvas.height == h &&
+                      !colour.green.empty(),
+                  2857);
+    const auto rgb = [&](float x, float y, int r, int g, int b) {
+        return FigurePixel(canvas, colour, 0, x, y) == r && FigurePixel(canvas, colour, 1, x, y) == g &&
+               FigurePixel(canvas, colour, 2, x, y) == b;
+    };
+    RAYOPDF_CHECK(rgb(160, 430, 255, 0, 0) && rgb(115, 460, 255, 255, 255) && rgb(130.5f, 386.5f, 0, 0, 0), 2857);
+    RAYOPDF_CHECK(rgb(320, 420, 0, 0, 255) && rgb(380, 410, 255, 255, 255), 2857);
+    for (int plane = 0; plane < 3; ++plane)
+        RAYOPDF_CHECK(FigurePixel(canvas, colour, plane, 335, 505) >= 127 && FigurePixel(canvas, colour, plane, 335, 505) <= 128,
+                      2857);
+    // No caption, no figure.
+    const FigureRun plain = ConvertFigures(FigurePdf(false), FigureFormat::Png);
+    RAYOPDF_CHECK(plain.files.empty() && plain.report.images == 0 && plain.out.find("![](") == std::string::npos, 2858);
+    // JSON names the file and gives its box; HTML draws it.
+    const FigureRun json = ConvertFigures(pdf, FigureFormat::Png, OutputFormat::Json);
+    RAYOPDF_CHECK(Contains(json.out, "\"type\":\"image\"") && Contains(json.out, "\"file\":\"media/p1-1.png\"") &&
+                      json.files.size() == 1,
+                  2859);
+    const FigureRun html = ConvertFigures(pdf, FigureFormat::Png, OutputFormat::Html);
+    RAYOPDF_CHECK(Contains(html.out, "<img src=\"media/p1-1.png\"") && html.files.size() == 1, 2859);
+    // The text, its order and the figure's own text are the same with and without the figure.
+    const auto withoutLink = [](std::string md) {
+        const std::string link = "![](media/p1-1.png)\n\n";
+        const size_t at = md.find(link);
+        if (at != std::string::npos) md.erase(at, link.size());
+        return md;
+    };
+    RAYOPDF_CHECK(withoutLink(png.out) == none.out, 2860);
+    const FigureRun dropped = ConvertFigures(pdf, FigureFormat::Png, OutputFormat::Markdown, 1, FigureText::Drop);
+    const FigureRun droppedNone = ConvertFigures(pdf, FigureFormat::None, OutputFormat::Markdown, 1, FigureText::Drop);
+    RAYOPDF_CHECK(withoutLink(dropped.out) == droppedNone.out && droppedNone.out != none.out, 2860);
+    // Page threads change nothing: the Markdown and the files of one and of four.
+    const std::string three = FigurePdf(true, 3);
+    const FigureRun serial = ConvertFigures(three, FigureFormat::Png, OutputFormat::Markdown, 1);
+    const FigureRun threads = ConvertFigures(three, FigureFormat::Png, OutputFormat::Markdown, 4);
+    RAYOPDF_CHECK(serial.files.size() == 3 && serial.out == threads.out && serial.files == threads.files &&
+                      serial.report.images == 3,
+                  2861);
+    // A region too large for 150 dpi is painted at a lower scale, within the bounds.
+    RAYOPDF_CHECK(FigureCanvasSize(0, 0, 3000, 3000, scale, w, h) && uint64_t(w) * h <= kMaxFigurePixels &&
+                      scale < kFigureScale && w >= 2040,
+                  2862);
+    RAYOPDF_CHECK(FigureCanvasSize(0, 0, 10000, 40, scale, w, h) && w <= kMaxFigureSide && uint64_t(w) * h <= kMaxFigurePixels,
+                  2862);
+    RAYOPDF_CHECK(!FigureCanvasSize(0, 0, 0, 40, scale, w, h) && !FigureCanvasSize(0, 0, NAN, 40, scale, w, h), 2862);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3751,6 +3952,7 @@ int main(int argc, char** argv) {
     TestPhraseOverNarrowColumns();
     TestRoomLabelsOverColumnPairs();
     TestFigurePaint();
+    TestFigureImages();
     std::puts("test_layout_tables: ok");
     return 0;
 }

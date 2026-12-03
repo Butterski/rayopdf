@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "layout/pipeline.h"
 
+#include "layout/figure_render.h"
 #include "layout/figures.h"
+#include "layout/images.h"
 #include "layout/inspect_writer.h"
 #include "layout/lines.h"
 #include "layout/markdown_writer.h"
@@ -209,6 +211,9 @@ void ConvertPages(std::vector<PageData>& pages, const std::vector<PageTextQualit
     BuildBlocks(pages, outline, unmapped, output && output->figureText == FigureText::Drop, blocks);
     if (tree) tagged.Blocks(pages, blocks);
     if (!tree && !keepFurniture) report.headerFooterLines += DropEdgeModelBlocks(pages, blocks);
+    // Figures written as images (--figures) take their places once the text's blocks stand, which
+    // they leave as they are.
+    if (!tree && images && images->figures != FigureFormat::None) PlaceFigureBlocks(pages, blocks);
     if (output && output->quotes == Quotes::Ascii) {
         std::string scratch;
         for (PageData& page : pages) AsciiQuotes(page, scratch);

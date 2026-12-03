@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "layout/interpreter.h"
 
+#include "common/compiler.h"
 #include "common/minmax.h"
 #include "common/utf8.h"
 #include "layout/glyph_box.h"
@@ -39,8 +40,9 @@ struct Matrix {
     double a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
 };
 
-// `m` then `n`.
-Matrix Multiply(const Matrix& m, const Matrix& n) {
+// `m` then `n`. Always inlined: the text and path operators call it per string and per point, and
+// GCC's own choice moved with unrelated changes to the file's other functions (+0.09 % odl).
+RAYOPDF_HOT_INLINE Matrix Multiply(const Matrix& m, const Matrix& n) {
     Matrix r;
     r.a = m.a * n.a + m.b * n.c;
     r.b = m.a * n.b + m.b * n.d;

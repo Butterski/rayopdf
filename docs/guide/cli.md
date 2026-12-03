@@ -74,6 +74,7 @@ curl -s https://example.org/report.pdf | rayopdf --convert - report.md
 | `--password=PW` | The user or owner password of an encrypted PDF. Without it, an encrypted PDF that needs one stops with exit code 11. Certificate encryption is not supported (exit code 13). |
 | `--images=DIR` | Write image files to DIR (made, with its missing parents, when the first image is written), linked from the Markdown relative to the output file. |
 | `--images=none` | Write no image files. The Markdown then has no image links. |
+| `--figures=png` | Also write each captioned vector figure (a plot or a diagram drawn with paths, on a page with a figure caption) as a PNG image beside the other images, linked where the figure stands. It is painted at 150 dpi from the page: paths in their colours, rectangle clips and constant transparency, and the labels in black where the PDF embeds their font (shadings, patterns, soft masks, dashes and colour images are drawn in gray or plainly). The figure's own text stays in the Markdown too (`--figure-text=drop` leaves it out). Nothing is drawn without image files (`--images=none`, or the output `-` without `--images=DIR`). The default is `--figures=none`. |
 
 ### Output format
 
@@ -198,7 +199,7 @@ The `exact` field of the [report record](formats.md#the-report-record) says what
 | `none` | The PDF carries no source. |
 | `off` | `--no-exact` was given. |
 | `pages` | Not used because `--pages` selects part of the document. |
-| `format` | Not used because an option needs the pages' layout: `--format=json`, `chunks`, `inspect`, `text` or `html`, `--page-markers`, `--plain`, any `--tables` other than `auto`, `--furniture=keep`, `--quotes=ascii`, `--small-caps=keep` or `--figure-text=drop`. |
+| `format` | Not used because an option needs the pages' layout: `--format=json`, `chunks`, `inspect`, `text` or `html`, `--page-markers`, `--plain`, any `--tables` other than `auto`, `--furniture=keep`, `--quotes=ascii`, `--small-caps=keep`, `--figure-text=drop`, or `--figures=png` with images written. |
 | `unsupported`, `corrupt`, `integrity`, `limit`, `utf8`, `mismatch` | The payload was rejected for this reason, and the pages were converted. |
 
 `--no-exact` always converts the pages.

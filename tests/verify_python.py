@@ -58,16 +58,7 @@ def make_pdf(*texts: str, image: bool = False) -> bytes:
         objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >>" +
                        (b" /XObject << /Im1 4 0 R >>" if image else b"") + b" >> /Contents %d 0 R >>" % (6 + 2 * i))
         objects.append(b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(content) + content + b"\nendstream")
-    out = bytearray(b"%PDF-1.7\n")
-    offsets = []
-    for number, body in enumerate(objects, 1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
-    xref = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
-    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
-    return bytes(out)
+    return pdf_file(objects)
 
 
 def separator_pdf(code_point: int) -> bytes:
@@ -88,6 +79,33 @@ def separator_pdf(code_point: int) -> bytes:
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>",
         b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream",
     ]
+    return pdf_file(objects)
+
+
+def plot_pdf() -> bytes:
+    """A one-page PDF of a captioned plot drawn with paths: axes, ten ticks on each, a curve of ten
+    segments, labels and the caption in Helvetica."""
+    parts = [b"0 G 1 w 100 400 m 400 400 l S 100 400 m 100 600 l S"]
+    for i in range(1, 11):
+        x, y = 100 + 30 * i, 400 + 20 * i
+        parts.append(b"%d 396 m %d 400 l S 96 %d m 100 %d l S" % (x, x, y, y))
+    parts.append(b"100 500 m " + b" ".join(b"%d %d l" % (130 + 30 * i, 580 if i % 2 else 520) for i in range(10)) +
+                 b" S")
+    parts.append(b"BT /F1 8 Tf 127 384 Td (10) Tj 57 0 Td (20) Tj ET")
+    parts.append(b"BT /F1 10 Tf 100 360 Td (Figure 1: Growth of the series.) Tj ET")
+    content = zlib.compress(b"\n".join(parts))
+    return pdf_file([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >>"
+        b" /Contents 4 0 R >>",
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ])
+
+
+def pdf_file(objects: list) -> bytes:
+    """The PDF file of `objects` (object i + 1 is objects[i], 1 the catalog) with its xref table."""
     out = bytearray(b"%PDF-1.7\n")
     offsets = []
     for number, body in enumerate(objects, 1):
@@ -439,6 +457,19 @@ def main() -> int:
         result = rayopdf.convert(pdf_path, format="html")
         check(result.text.startswith("<!DOCTYPE html>") and "<p>Hello from Python</p>" in result.text and
               result.data is None, "format=html gives an HTML document")
+        plot = Path(work) / "plot.pdf"
+        plot.write_bytes(plot_pdf())
+        folder = Path(work) / "plot-images"
+        result = rayopdf.convert(plot, images=folder, figures="png")
+        check((folder / "p1-1.png").is_file() and (folder / "p1-1.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and
+              f"]({folder}/p1-1.png)" in result.text, "figures='png' writes the figure as an image")
+        result = rayopdf.convert(plot, images=Path(work) / "none-images")
+        check(not (Path(work) / "none-images").exists() and "](" not in result.text, "no figure by default")
+        try:
+            rayopdf.convert(plot, figures="svg")
+            check(False, "figures='svg' raises UsageError")
+        except rayopdf.UsageError as error:
+            check(error.status == 2 and "--figures" in error.message, f"UsageError names --figures: {error.message}")
         try:
             rayopdf.convert(b"not a pdf")
             check(False, "b'not a pdf' raises CorruptError")

@@ -67,6 +67,11 @@ enum class SmallCaps : uint8_t { Lower, Keep };
 // holds a figure's inner text; opendataloader-bench's gold does.
 enum class FigureText : uint8_t { Keep, Drop };
 
+// Vector figures (drawn with paths, labelled in their own fonts) left as they are (the default:
+// their text written, the drawing not), or each captioned one written as a PNG image beside the
+// other images (layout/figure_render.h); only where images are written (imageDirectory).
+enum class FigureFormat : uint8_t { None, Png };
+
 // What the JSON output gives besides each block's boxes: nothing (the default), each block's lines
 // (their page, box and text), or each block's lines with their words (box and text).
 enum class JsonDetail : uint8_t { Blocks, Lines, Words };
@@ -103,6 +108,7 @@ struct ConvertOptions {
     Quotes quotes = Quotes::Keep;
     SmallCaps smallCaps = SmallCaps::Lower;
     FigureText figureText = FigureText::Keep;
+    FigureFormat figures = FigureFormat::None;
     // Chunks only: the most Markdown bytes a chunk takes (a block longer than this alone is split).
     uint32_t chunkChars = kDefaultChunkChars;
     // Chunks only: each chunk but the first begins with the end of the chunk before it, at most

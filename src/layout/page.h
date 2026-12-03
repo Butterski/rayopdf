@@ -138,7 +138,11 @@ struct ImageBox {
     // A table drawn as an image whose OCR text was read as a table (layout/ocr.h): its text is the
     // page's and it is no figure region (layout/figures.h). Such an image is also Skipped.
     bool ocrTable = false;
+    // A vector figure written as an image (--figures, layout/figure_render.h): no XObject, its
+    // region's box as x0..y1, its pixels painted from the page's content when it is written.
+    bool figure = false;
 };
+static_assert(sizeof(void*) != 8 || sizeof(ImageBox) == 176, "ImageBox::figure takes tail padding");
 
 // What the interpreter reads of a page's annotations (--annotations, layout/interpreter.h): link
 // areas and the text form fields and FreeText annotations draw (All, the default), link areas only
