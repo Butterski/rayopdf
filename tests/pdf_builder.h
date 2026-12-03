@@ -202,6 +202,28 @@ inline std::string OnePage(std::string_view content,
     return b.Build(catalog);
 }
 
+// A one-page document (US Letter) showing `text` (Helvetica, 12 pt, a PDF string's bytes) and
+// below it a 40x40 gray image drawn over 200x200 points: an image a conversion writes whenever
+// it writes images.
+inline std::string PicturePage(std::string_view text) {
+    PdfBuilder b;
+    const int catalog = b.Reserve();
+    const int pages = b.Reserve();
+    std::string pixels(40 * 40, '\0');
+    for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = static_cast<char>((i * 7) & 255);
+    const int image = b.AddFlateStream(
+        "/Type /XObject /Subtype /Image /Width 40 /Height 40 /ColorSpace /DeviceGray /BitsPerComponent 8", pixels);
+    const int stream = b.AddFlateStream(
+        "", "BT /F1 12 Tf 72 700 Td (" + std::string(text) + ") Tj ET q 200 0 0 200 72 400 cm /Im1 Do Q");
+    const int page = b.Add("<< /Type /Page /Parent " + std::to_string(pages) +
+                           " 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype "
+                           "/Type1 /BaseFont /Helvetica >> >> /XObject << /Im1 " +
+                           std::to_string(image) + " 0 R >> >> /Contents " + std::to_string(stream) + " 0 R >>");
+    b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R >>");
+    b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
+    return b.Build(catalog);
+}
+
 // Tagged documents (ISO 32000-1 §14.7-14.8): US Letter pages whose content marks its text with
 // MCIDs, and a structure tree built element by element. Elements are named by the handles
 // Element returns (1-based); 0 is the tree root.

@@ -42,4 +42,8 @@ void AppendField(std::string& out, const char* key, std::string_view value);
 // reader's.
 void AppendCounters(std::string& out, const Layout::ConvertReport& r, const DocumentReport& d);
 
+// The error of a conversion whose image files could not all be written (report.imagesUnwritten,
+// Status::Unwritable with the output kept): "cannot write N image file(s) to DIR".
+std::string UnwrittenImages(const Layout::ConvertReport& report, const std::string& directory);
+
 } // namespace RayoPdf::Api

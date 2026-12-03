@@ -799,4 +799,34 @@ std::vector<std::string> Arguments(int argc, char** argv) {
 
 #endif
 
+namespace {
+
+#ifdef _WIN32
+constexpr const char* kSeparators = "/\\";
+bool ParentMissing() { return GetLastError() == ERROR_PATH_NOT_FOUND; }
+#else
+constexpr const char* kSeparators = "/";
+bool ParentMissing() { return errno == ENOENT; }
+#endif
+
+// The most folders EnsureDirectories makes above the one asked for.
+constexpr int kMaxParentLevels = 64;
+
+// EnsureDirectories with at most `levels` missing parents made.
+bool MakeDirectories(const std::string& path, int levels) {
+    if (EnsureDirectory(path)) return true;
+    if (levels == 0 || !ParentMissing()) return false;
+    const size_t end = path.find_last_not_of(kSeparators);
+    if (end == std::string::npos) return false;
+    const size_t cut = path.find_last_of(kSeparators, end);
+    if (cut == std::string::npos || cut == 0) return false;
+    return MakeDirectories(path.substr(0, cut), levels - 1) && EnsureDirectory(path);
+}
+
+} // namespace
+
+bool EnsureDirectories(const std::string& path) {
+    return MakeDirectories(path, kMaxParentLevels);
+}
+
 } // namespace RayoPdf::File

@@ -433,6 +433,11 @@ void ConvertSource(const std::string& input, const std::string& output, std::str
     record.pages = static_cast<uint64_t>(report.pages);
     record.bytes = markdown.size();
     if (counters) Api::AppendCounters(record.counters, report, source.document->Report());
+    if (report.imagesUnwritten != 0) {  // the output is written all the same
+        record.status = "error";
+        record.code = kExitUnwritable;
+        record.error = Api::UnwrittenImages(report, options.imageDirectory);
+    }
 }
 
 // ConvertSource with a source of its own, dropped when the conversion is done.
@@ -797,7 +802,8 @@ void ServeRequest(const Serve::Request& request, const DocumentOptions& session,
     if (options.ocr.addon == session.convert.ocr.addon) options.ocr.session = &ocr;
     ConvertDocument(request.input, hasOutput ? request.output : std::string(), document.password, options, markdown,
                     record, true);
-    if (record.code == kExitOk && !hasOutput) {
+    // Code 12 without an output file is an image file not written: the text is complete.
+    if ((record.code == kExitOk || record.code == kExitUnwritable) && !hasOutput) {
         if (options.format == Layout::OutputFormat::Json) {
             record.hasJson = true;
             record.json.assign(markdown, 0, markdown.empty() ? 0 : markdown.size() - 1);  // without its line break

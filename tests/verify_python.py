@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import logging
+import os
 import platform
 import re
 import shutil
@@ -36,17 +37,27 @@ ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
 MACHO_CPUS = {"arm64": 0x0100000C, "x86_64": 0x01000007}
 
 
-def one_page_pdf(text: str) -> bytes:
-    """A one-page PDF showing `text` in Helvetica."""
-    content = zlib.compress(b"BT /F1 12 Tf 72 700 Td (" + text.encode("latin-1") + b") Tj ET")
+def make_pdf(*texts: str, image: bool = False) -> bytes:
+    """A PDF of one page per text, each showing it in Helvetica; with `image`, a 64x64 RGB image
+    drawn on the first page. Objects: Catalog 1, Pages 2, Font 3, Image 4 (null without one), then
+    Page 5+2i and Contents 6+2i per text."""
+    pixels = zlib.compress(bytes((i * 7) & 255 for i in range(64 * 64 * 3)))
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >>"
-        b" /Contents 4 0 R >>",
-        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % (5 + 2 * i) for i in range(len(texts))) +
+        b"] /Count %d >>" % len(texts),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /XObject /Subtype /Image /Width 64 /Height 64 /ColorSpace /DeviceRGB /BitsPerComponent 8"
+        b" /Length %d /Filter /FlateDecode >>\nstream\n" % len(pixels) + pixels + b"\nendstream" if image else b"null",
     ]
+    for i, text in enumerate(texts):
+        content = b"BT /F1 12 Tf 72 700 Td (" + text.encode("latin-1") + b") Tj ET"
+        if image and i == 0:
+            content += b" q 128 0 0 128 72 500 cm /Im1 Do Q"
+        content = zlib.compress(content)
+        objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >>" +
+                       (b" /XObject << /Im1 4 0 R >>" if image else b"") + b" >> /Contents %d 0 R >>" % (6 + 2 * i))
+        objects.append(b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(content) + content + b"\nendstream")
     out = bytearray(b"%PDF-1.7\n")
     offsets = []
     for number, body in enumerate(objects, 1):
@@ -199,7 +210,7 @@ def main() -> int:
         version = (REPO / "VERSION").read_text(encoding="utf-8").strip()
         check(rayopdf.version() == version, f"version() is VERSION: {rayopdf.version()}")
         pdf_path = Path(work) / "hello.pdf"
-        pdf_path.write_bytes(one_page_pdf("Hello from Python"))
+        pdf_path.write_bytes(make_pdf("Hello from Python"))
         result = rayopdf.convert(pdf_path)
         check("Hello from Python" in result.text and result.pages == 1 and result.data is None and
               isinstance(result.report, dict) and "glyphs" in result.report, "a path converts to Markdown")
@@ -239,6 +250,20 @@ def main() -> int:
             check(False, "a missing file raises")
         except FileNotFoundError:
             pass
+        picture_path = Path(work) / "picture.pdf"
+        picture_path.write_bytes(make_pdf("A picture from Python", image=True))
+        if os.name == "posix" and os.geteuid() != 0:
+            # An image file that cannot be written: status 12 (chmod stops no write of root's).
+            locked = Path(work) / "read-only"
+            locked.mkdir()
+            locked.chmod(0o555)
+            try:
+                rayopdf.convert(picture_path, images=locked / "sub")
+                check(False, "an unwritable image folder raises UnwritableError")
+            except rayopdf.UnwritableError as error:
+                check(error.status == 12, f"UnwritableError carries status 12: {error}")
+            finally:
+                locked.chmod(0o755)
         for module in ("rayopdf.integrations.langchain", "rayopdf.integrations.llama_index",
                        "rayopdf.integrations.haystack"):
             try:

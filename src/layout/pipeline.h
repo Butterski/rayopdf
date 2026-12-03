@@ -63,7 +63,7 @@ struct OutputSettings {
 // Lines, header/footer removal, images, reading order, semantics and the writer over `pages`
 // (each with its glyphs, shapes and links filled). Appends to `markdown`; adds to the counters of
 // `report` that these stages own (pagesWithoutText, hiddenGlyphs, headings, paragraphs, listItems,
-// codeBlocks, tables, links, footnotes, images, imagesSkipped, imagesMaskDropped,
+// codeBlocks, tables, links, footnotes, images, imagesSkipped, imagesUnwritten, imagesMaskDropped,
 // headerFooterLines, contentErrors, limitHits
 // from the pages, structure). `images` null (tests) places no images; `structure` (ReadStructure),
 // when it passes the checks, decides blocks and order instead of the geometry. `math` Latex marks

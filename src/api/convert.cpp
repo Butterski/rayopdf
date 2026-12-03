@@ -76,6 +76,10 @@ Result Run(const std::string& name, std::string_view bytes, std::string_view pas
     result.report = "{";
     result.report.append(counters, 1, std::string::npos);  // without its leading comma
     result.report += '}';
+    if (report.imagesUnwritten != 0) {
+        result.status = Status::Unwritable;  // the output is complete all the same
+        result.error = UnwrittenImages(report, options.imageDirectory);
+    }
     return result;
 }
 
@@ -170,6 +174,10 @@ void AppendCounters(std::string& out, const Layout::ConvertReport& r, const Docu
     AppendField(out, "failed_streams", static_cast<uint64_t>(d.failedStreams));
     // The document's limits (object layer, decoding) and the conversion's (pages, markups).
     AppendField(out, "limit_hits", static_cast<uint64_t>(d.limitHits) + static_cast<uint64_t>(r.limitHits));
+}
+
+std::string UnwrittenImages(const Layout::ConvertReport& report, const std::string& directory) {
+    return "cannot write " + std::to_string(report.imagesUnwritten) + " image file(s) to " + directory;
 }
 
 Result ConvertMemory(std::string_view pdf, const Options& options, std::string& output) {

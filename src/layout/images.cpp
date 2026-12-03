@@ -56,11 +56,11 @@ public:
         if (!prefix_.empty() && prefix_.back() != '/') prefix_.push_back('/');
     }
 
-    // True when the directory is there.
+    // True when the directory is there (its missing parents made too).
     bool Ensure() {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!ready_ && !failed_) {
-            ready_ = File::EnsureDirectory(directory_);
+            ready_ = File::EnsureDirectories(directory_);
             failed_ = !ready_;
         }
         return ready_;
@@ -104,6 +104,7 @@ struct ImageJob {
     const char* failure = nullptr;  // once encoded: why there is no file
     const char* extension = "png";
     bool maskDropped = false;
+    bool unwritable = false;  // the failure is the file's or the directory's, not the image's
     File::StagedFile file;  // once encoded: closed, without its name
 };
 
@@ -162,6 +163,7 @@ void EncodeJob(const Document& document, const std::vector<PageData>& pages, Ima
         job.failure = "the file cannot be written";
     }
     if (job.failure) job.file.Discard();
+    job.unwritable = job.failure != nullptr && (status == Image::Status::WriteFailed || status == Image::Status::Ok);
     job.extension = encoded.extension;
     job.maskDropped = encoded.maskDropped;
 }
@@ -436,10 +438,14 @@ void PlaceImages(std::vector<PageData>& pages, const ImageOutput& output, Conver
             }
             if (!job->failure) {
                 name = "p" + std::to_string(page.number) + "-" + std::to_string(count + 1) + "." + job->extension;
-                if (!job->file.CommitAs(directory.Path(name))) job->failure = "the file cannot be written";
+                if (!job->file.CommitAs(directory.Path(name))) {
+                    job->failure = "the file cannot be written";
+                    job->unwritable = true;
+                }
             }
             if (job->failure) {
                 report.imagesSkipped++;
+                if (job->unwritable) report.imagesUnwritten++;
                 SetName(page, image, ImageState::Failed, job->failure);
             } else {
                 report.images++;

@@ -3,10 +3,17 @@
 // --annotations flag (2626).
 #include "check.h"
 #include "pdf_builder.h"
+#include "test_files.h"
 #include "api/flags.h"
+#include "common/file.h"
 #include "rayopdf/rayopdf.h"
 
 #include <string>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -62,6 +69,28 @@ void TestReport() {
                   1954);
 }
 
+void TestUnwritableImages() {
+#ifndef _WIN32
+    // An image folder whose parent cannot be made: status 12, and the output complete all the
+    // same. chmod stops no write of root's (nor any on Windows).
+    if (geteuid() == 0) return;
+    std::string folder;
+    RAYOPDF_CHECK(TestFiles::MakeTemporaryDirectory("rayopdf-api-", folder) && chmod(folder.c_str(), 0555) == 0,
+                  1963);
+    Api::Options options;
+    options.imageDirectory = folder + "/missing/images";
+    options.imageLinkPrefix = "images/";
+    std::string out;
+    const Api::Result result = Api::ConvertMemory(Test::PicturePage("Text above a picture"), options, out);
+    RAYOPDF_CHECK(result.status == Api::Status::Unwritable && !result.error.empty(), 1963);
+    RAYOPDF_CHECK(out.find("Text above a picture") != std::string::npos &&
+                      out.find("not extracted") != std::string::npos,
+                  1964);
+    chmod(folder.c_str(), 0755);
+    File::RemoveEmptyDirectory(folder);
+#endif
+}
+
 void TestAnnotationsFlag() {
     // --annotations=all|links|none, --no-annotations as none; anything else is invalid.
     Api::DocumentOptions options;
@@ -85,6 +114,7 @@ int main() {
     TestJson();
     TestFailures();
     TestReport();
+    TestUnwritableImages();
     TestAnnotationsFlag();
     return 0;
 }

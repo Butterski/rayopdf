@@ -714,6 +714,20 @@ def main() -> int:
                 repr(text))
         r = c.run("--convert", picture, "-")
         c.check("no images on standard output", r.returncode == 0 and b"![" not in r.stdout)
+        # (Not work/no/such, which the batch's "impossible folder" needs missing.)
+        r = c.run("--convert", picture, str(work / "deep.md"), "--images=" + str(work / "made" / "here"))
+        c.check("image folder's parents made", r.returncode == 0 and (work / "made" / "here" / "p1-1.png").is_file(),
+                f"{r.returncode} {r.stderr!r}")
+        if os.name == "posix" and args.emulator is None and os.geteuid() != 0:
+            # An image file that cannot be written: code 12, the Markdown written all the same.
+            locked_folder = work / "read-only-images"
+            locked_folder.mkdir()
+            locked_folder.chmod(0o555)
+            r = c.run("--convert", picture, str(work / "ro.md"), "--images=" + str(locked_folder))
+            text = (work / "ro.md").read_text(encoding="utf-8") if (work / "ro.md").is_file() else ""
+            c.check("unwritable image file", r.returncode == 12 and "A picture" in text and b"image file" in r.stderr,
+                    f"{r.returncode} {r.stderr!r} {text!r}")
+            locked_folder.chmod(0o755)
         if os.name == "posix" and args.emulator is None:
             # Outputs below /dev/ are written in place, never renamed over, and take no images.
             r = c.run("--convert", hello, "/dev/null")

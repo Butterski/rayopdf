@@ -92,7 +92,8 @@ struct Result {
     std::string report;                      // the --report counters as one JSON object
 };
 
-// Converts the PDF in `pdf` into `output` (replaced). `output` is left empty on failure.
+// Converts the PDF in `pdf` into `output` (replaced). `output` is left empty on failure, except
+// status 12 (an image file), which keeps the complete output.
 Result ConvertMemory(std::string_view pdf, const Options& options, std::string& output);
 // The same for the PDF file at `path` (UTF-8).
 Result ConvertFile(const std::string& path, const Options& options, std::string& output);

@@ -180,6 +180,7 @@ struct ConvertReport {
     int footnotes = 0;               // footnote definitions written
     int images = 0;                  // image files written
     int imagesSkipped = 0;           // images not written (undecodable, too small, decoration)
+    int imagesUnwritten = 0;         // of those, files that could not be written (not in AppendCounters)
     int imagesMaskDropped = 0;       // written images whose mask the file lacks (JPX, see image.h)
     int headerFooterLines = 0;       // repeated page headers, footers and page numbers removed
     int contentErrors = 0;           // content streams that could not be fully read or interpreted

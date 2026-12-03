@@ -66,6 +66,9 @@ bool WriteAll(const std::string& path, std::string_view content);
 // already. False when it cannot, or when something else has the name.
 bool EnsureDirectory(const std::string& path);
 
+// EnsureDirectory, making the missing folders above `path` first (at most 64 of them).
+bool EnsureDirectories(const std::string& path);
+
 // Deletes the empty directory at `path`. False when it cannot.
 bool RemoveEmptyDirectory(const std::string& path);
 

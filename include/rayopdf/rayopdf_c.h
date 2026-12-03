@@ -35,9 +35,10 @@ typedef struct rayopdf_output {
                       // input, 10 corrupt beyond repair, 11 password required, 12 unwritable
                       // output, 13 unsupported encryption
     int pages;        // pages converted
-    char* text;       // the output (Markdown, JSON, JSON Lines or HTML); "" on failure
+    char* text;       // the output (Markdown, JSON, JSON Lines or HTML); "" on failure, except
+                      // status 12 (an image file), which keeps the complete output
     size_t text_size; // its bytes, without the NUL
-    char* report;     // the --report counters as one JSON object; "" on failure
+    char* report;     // the --report counters as one JSON object; "" on failure, except status 12
     char* error;      // why it failed; "" on success
 } rayopdf_output;
 
