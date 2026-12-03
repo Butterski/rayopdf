@@ -47,7 +47,7 @@ is.
 
 ### Comments for what could not be read
 
-RayoPDF never drops text silently. Where something could not be read, a comment marks the place:
+Where something could not be read, a comment marks the place:
 
 | Comment | Meaning |
 |---|---|
@@ -58,10 +58,18 @@ RayoPDF never drops text silently. Where something could not be read, a comment 
 | `<!-- rayopdf: this PDF is an XFA form; its fields are not read -->` | At the start of the output (after the comment of a repaired file), for an XFA form whose fields live only in its XFA data: its catalog asks a viewer to render it from XFA (`/NeedsRendering`), or no form-field widget stands on the converted pages. Not with `--annotations=links` or `none`. |
 | `<!-- rayopdf: image on page N not extracted (NAME) -->` | An image that could not be written. |
 
-The [report record](#the-report-record) counts the same cases, all but the XFA form. It also
-counts the safety limits a hostile or extreme file reaches (`limit_hits`), which have no comment:
-past a page's operator budget, for example, its text is still read but its drawings and images
-are skipped.
+The [report record](#the-report-record) counts the same cases, all but the XFA form. Some text
+is left out without a comment, and only counted there:
+
+- hidden text under visible text (an invisible duplicate, or text clipped away), in
+  `hidden_glyphs`;
+- glyphs the fonts map to no text, in `unmapped_glyphs` (a page made mostly of them gets the
+  comment above);
+- what the safety limits a hostile or extreme file reaches leave out, in `limit_hits`: past a
+  page's operator budget, for example, its text is still read but its drawings and images are
+  skipped;
+- a tagged PDF's text outside its structure tree (artifacts and untagged content), when the
+  tree is used (`structure` in the record).
 
 ## Page markers and front matter
 
@@ -101,7 +109,7 @@ rayopdf --convert paper.pdf paper.json --format=json
 The document as one JSON object (schema 1), on one line:
 
 ```json
-{"rayopdf":"1.1.0","schema":1,"repaired":false,
+{"rayopdf":"1.2.0","schema":1,"repaired":false,
  "metadata":{"title":"...","author":"...","created":"2021-03-04T10:20:30+01:00"},
  "pages":[{"page":1,"width":612.00,"height":792.00},{"page":2,"width":612.00,"height":792.00}],
  "blocks":[

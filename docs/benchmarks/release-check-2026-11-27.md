@@ -12,7 +12,7 @@ as [the baselines](baselines-2026-11-05.md).
 
 | item | status | detail |
 |---|---|---|
-| (a) quality ≥ best text-layer tool; NID and MHS ≥ docling | met | of the 118 metrics of the strict gate, 42 rose and none fell by more than its epsilon (0.0001) against 1.1.0, which met this item; the [record](v1.2.0-2026-11-27.md#quality) has the headline numbers |
+| (a) quality ≥ best text-layer tool; NID and MHS ≥ docling | met | of the 97 gated metrics (118 aggregates compared) of the strict gate, 42 rose and none fell by more than its epsilon (0.0001) against 1.1.0, which met this item; the [record](v1.2.0-2026-11-27.md#quality) has the headline numbers |
 | (b) TEDS ≥ docling | met | READoc arXiv `table_teds` 0.730 in READoc's declared options against docling's 0.656; opendataloader-bench TEDS 0.937 against docling's 0.879 |
 | (c) fresh ≤ 1 ms/page, warm ≥ 2,000 pages/s | met | 0.896 ms fresh, 2,227 pages/s warm |
 | (d) 24 h clean fuzzing per parser entry point; ASan sweep 0 crashes, 0 hangs | met | 27 targets, 24.0 h aggregate clean; ASan sweeps of 2,837 PDFs in three modes clean |

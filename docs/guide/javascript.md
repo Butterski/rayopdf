@@ -10,7 +10,7 @@ The package is attached to each [release](https://github.com/Butterski/rayopdf/r
 as `rayopdf-VERSION.tgz`; it is not on the npm registry. Install it from the file:
 
 ```sh
-npm install ./rayopdf-1.1.0.tgz
+npm install ./rayopdf-1.2.0.tgz
 ```
 
 ## Convert
@@ -56,6 +56,7 @@ console.log((await convert(new Uint8Array(readFileSync("paper.pdf")))).text)'
 | `jsonDetail` | `"blocks"` (default), `"lines"`, `"words"`: with `format: "json"`, each block's lines, or lines and words, too |
 | `structure`, `exact` | `true` (default); `false` is `--no-structure`, `--no-exact` |
 | `annotations` | `true` or `"all"` (default), `"links"`, `false` or `"none"`: `--annotations` (form fields and FreeText annotations as text, links only, none) |
+| `ocr` | `"off"` (default), `"auto"`, `"force"`: WebAssembly finds no OCR add-on, so `"auto"` and `"force"` change nothing |
 
 The [command-line guide](cli.md#options) explains each option, and
 [output formats](formats.md) what each format holds.
@@ -64,7 +65,7 @@ The [command-line guide](cli.md#options) explains each option, and
 
 | Field | Value |
 |---|---|
-| `text` | The Markdown, or the JSON, JSON Lines or HTML of `format`. |
+| `text` | The Markdown, or the JSON, JSON Lines, HTML or plain text of `format`. |
 | `data` | The JSON object for `"json"`, the list of chunks for `"chunks"`, else `null`. |
 | `report` | The counters of `--report` ([report record](formats.md#the-report-record)). |
 | `pages` | The pages converted. |

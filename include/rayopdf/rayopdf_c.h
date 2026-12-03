@@ -35,7 +35,7 @@ typedef struct rayopdf_output {
                       // input, 10 corrupt beyond repair, 11 password required, 12 unwritable
                       // output, 13 unsupported encryption
     int pages;        // pages converted
-    char* text;       // the output (Markdown, JSON, JSON Lines or HTML); "" on failure, except
+    char* text;       // the output (Markdown, JSON, JSON Lines, HTML or plain text); "" on failure, except
                       // status 12 (an image file), which keeps the complete output
     size_t text_size; // its bytes, without the NUL
     char* report;     // the --report counters as one JSON object; "" on failure, except status 12
@@ -46,11 +46,12 @@ typedef struct rayopdf_output {
 // `rayopdf --convert` (--password=PW, --pages=A-B, --format=..., --math=..., --chunk-chars=N,
 // --chunk-overlap=N, --chunk-by=..., --json-detail=..., --page-markers, --front-matter,
 // --furniture=..., --plain, --tables=..., --quotes=..., --small-caps=..., --figure-text=...,
-// --no-exact, --no-annotations,
+// --no-exact, --annotations=..., --no-annotations,
 // --no-structure, --ocr=..., --ocr-addon=PATH), --workers=N (1-64 page threads, default 1; always
 // 1 in the WebAssembly module) and --images=DIR (image files written to DIR and linked as
-// DIR/NAME; default and --images=none: no images). An unknown flag gives status 2 and "unknown
-// option: X". Fills `out` (overwritten, never read) and returns its status.
+// DIR/NAME; default and --images=none: no images). Without --ocr the add-on is used where the
+// text layer fails, when it is installed. An unknown flag gives status 2 and "unknown option: X".
+// Fills `out` (overwritten, never read) and returns its status.
 RAYOPDF_API int rayopdf_convert(const void* pdf, size_t pdf_size, const char* const* args, size_t arg_count,
                                 rayopdf_output* out);
 

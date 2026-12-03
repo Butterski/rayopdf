@@ -73,7 +73,7 @@ The result has:
 
 | Attribute | Value |
 |---|---|
-| `text` | The output: Markdown, or the JSON, JSON Lines or HTML of `format`. |
+| `text` | The output: Markdown, or the JSON, JSON Lines, HTML or plain text of `format`. |
 | `data` | The parsed JSON object for `format="json"`, the list of chunks for `format="chunks"`, else `None`. |
 | `report` | The counters of `--report`, as a dict ([report record](formats.md#the-report-record)). |
 | `pages` | The pages converted. |
@@ -89,7 +89,7 @@ A failed conversion raises a `RayoPdfError`. Its `status` is the command line's 
 | Exception | Status | Cause |
 |---|---|---|
 | `UsageError` | 2 | An option with an invalid value. |
-| `UnreadableError` | 3 | The input cannot be read. |
+| `UnreadableError` | 3 | The input cannot be read (a path that cannot be opened, or a folder). |
 | `CorruptError` | 10 | Not a PDF, corrupt beyond repair, or past a document limit. |
 | `PasswordRequiredError` | 11 | Encrypted, and the password does not open it. |
 | `UnwritableError` | 12 | An output (an image file) could not be written. |

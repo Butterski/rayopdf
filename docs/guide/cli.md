@@ -48,6 +48,11 @@ names a folder:
 rayopdf --convert report.pdf - | less
 ```
 
+An output below `/dev/` (`/dev/null`, `/dev/stdout`) is written in place, and also takes no
+images unless `--images=DIR` names a folder. The operands come before the options: an operand that
+starts with `-` (other than `-` itself) is a usage error, and so is an OUT.md that names a PDF,
+which the Markdown would replace.
+
 The same file and the same options always give the same bytes.
 
 The input `-` reads the PDF from standard input, to its end, and converts it as the file with
@@ -67,7 +72,7 @@ curl -s https://example.org/report.pdf | rayopdf --convert - report.md
 |---|---|
 | `--pages=A-B` | Convert pages A to B only. Pages count from 1; `--pages=3`, `--pages=3-` and `--pages=-7` work too. |
 | `--password=PW` | The user or owner password of an encrypted PDF. Without it, an encrypted PDF that needs one stops with exit code 11. Certificate encryption is not supported (exit code 13). |
-| `--images=DIR` | Write image files to DIR, linked from the Markdown relative to the output file. |
+| `--images=DIR` | Write image files to DIR (made, with its missing parents, when the first image is written), linked from the Markdown relative to the output file. |
 | `--images=none` | Write no image files. The Markdown then has no image links. |
 
 ### Output format
@@ -137,7 +142,7 @@ The [OCR guide](ocr.md) explains the add-on.
 
 | Option | Effect |
 |---|---|
-| `--report` | Print one JSON record of the document to standard output: status, pages, size, time and the counters behind the `<!-- rayopdf: ... -->` comments. [Output formats](formats.md#the-report-record) lists the fields. |
+| `--report` | Print one JSON record of the document to standard output (to standard error when OUT is `-` or `/dev/stdout`): status, pages, size, time and the counters behind the `<!-- rayopdf: ... -->` comments. [Output formats](formats.md#the-report-record) lists the fields. |
 | `--workers=N` | 1 to 64. With `--convert`: how many pages of the document are read at once (default: one a CPU, at most 4; a thread starts only when the pages read so far are worth it). With `--batch` and `--serve`: how many documents are converted at once. The output never depends on N. |
 
 ## Options for a reader's conventions
@@ -211,7 +216,7 @@ its images to `OUT-FOLDER/NAME-images/`. With `--format=json` the file is `NAME.
 
 | Option | Effect |
 |---|---|
-| `--recursive` | Include subfolders (not hidden ones), mirrored under OUT-FOLDER. |
+| `--recursive` | Include subfolders (not hidden ones), mirrored under OUT-FOLDER. A subfolder that cannot be read is skipped and named on standard error; the rest converts. |
 | `--skip-unchanged` | Keep output files that are at least as new as their PDF. |
 | `--report` / `--report=FILE` | One JSON record a document, in the sorted order of the inputs, to standard output or to FILE. |
 | `--workers=N` | Documents converted at once, 1 to 64 (default: one a CPU, at most 6). |
@@ -221,7 +226,8 @@ The files and records do not depend on the number of workers; only each record's
 Inputs are taken in the order of their UTF-8 paths. When two inputs would write the same output
 (`a.pdf` and `a.PDF`), the second is refused with code 12. The exit code is 0 when every
 document converted, else the code of the last one that failed, in input order; standard error
-names each failure.
+names each failure. When every document converted but a subfolder could not be read, the exit
+code is 3.
 
 ## A long-running process: `--serve --json`
 
@@ -239,10 +245,11 @@ printf '%s\n' '{"id":"1","input":"a.pdf","output":"out/a.md","args":["--pages=1-
 - A request has `input` (a PDF path) and optionally `id` (a string or an integer, sent back as it
   came), `output` and `args`.
 - With `output`, the converted file is written there, with its images beside it as with
-  `--convert`. Without `output`, the answer carries the result and no images are written: the
-  Markdown as `markdown`, with `--format=json` the JSON object as `json`, with `--format=chunks`
-  the chunks as the array `chunks`, with `--format=inspect` or `html` the HTML as `html`, with
-  `--format=text` the text as `text`.
+  `--convert`. Without `output`, or with `"output":"-"`, the answer carries the result and no
+  images are written: the Markdown as `markdown`, with `--format=json` the JSON object as `json`,
+  with `--format=chunks` the chunks as the array `chunks`, with `--format=inspect` or `html` the
+  HTML as `html`, with `--format=text` the text as `text`. An `output` naming a PDF gets an error
+  record with code 2.
 - `args` holds options of `--convert` (such as `--pages`, `--password`, `--format`, `--math` or
   `--plain`), applied over the options the session started with. Batch options are refused.
 - A malformed request gets an error record with code 2, and the session goes on. A line is at
@@ -263,7 +270,8 @@ rayopdf --inspect file.pdf [--password=PW]
 `file`, `bytes`, `version`, `pages`, `objects`, `encrypted`, `repaired`, `linearized`,
 `xref_sections`, `title`, `producer` and `creator` (when the PDF has them), `tagged`,
 `first_page` (its `width`, `height` and `rotate`) and `broken_objects`. The input `-` reads the
-PDF from standard input, as with `--convert`; `file` is then `-`.
+PDF from standard input, as with `--convert`; `file` is then `-`. It takes `--password` and no
+other option.
 
 ## Exit codes
 
@@ -274,7 +282,7 @@ PDF from standard input, as with `--convert`; `file` is then `-`.
 | 3 | The input cannot be read: missing, not a file, larger than 4 GiB, or a failed read of standard input. |
 | 10 | Not a PDF, corrupt beyond repair, or past a document limit. |
 | 11 | Password required: the PDF is encrypted and no password, or a wrong one, was given. |
-| 12 | An output could not be written. |
+| 12 | An output could not be written: the Markdown (or another output), the report file, or an image file. When only image files could not be written, the output is still written in full, and standard error names the image folder. |
 | 13 | Unsupported encryption: a security handler other than the standard one (revisions 2 to 6). |
 
 A converted document can still have parts without text. Check the `<!-- rayopdf: ... -->`

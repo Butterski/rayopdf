@@ -78,7 +78,9 @@ rayopdf_output_free(&out);
   options of `rayopdf --convert` given as strings (`--format=...`, `--pages=A-B`, `--plain`, …),
   plus `--workers=N` (page threads, default 1) and `--images=DIR` (image files written to DIR and
   linked as `DIR/NAME`; by default no images). It returns the status, which is the command
-  line's exit code; an unknown option gives status 2 and the error "unknown option: X".
+  line's exit code; an unknown option gives status 2 and the error "unknown option: X". Without
+  `--ocr` the add-on is used where the text layer fails, when it is installed (the C++ API's
+  `Options::ocr` is off by default).
 - `out` receives `status`, `pages`, `text` and `text_size` (the output), `report` (the counters
   as JSON) and `error` (empty on success). Every string is NUL-terminated and allocated with
   `malloc`.
