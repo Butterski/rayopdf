@@ -104,9 +104,17 @@ try {
     `one image in the Map, linked as images/NAME: ${names}`);
   result = await rayopdf.convert(onePagePdf("A page with a picture", true));
   check(result.images.size === 0 && !result.text.includes("]("), "no images without options.images");
+  // An absolute folder (twice: the first call leaves nothing behind) and one with a parent.
+  for (const folder of ["/img", "/img", "assets/img"]) {
+    result = await rayopdf.convert(onePagePdf("A page with a picture", true), { images: folder });
+    const taken = [...result.images.keys()];
+    check(taken.length === 1 && result.text.includes(`](${folder}/${taken[0]})`),
+      `images: "${folder}" gives one image linked as ${folder}/NAME: ${taken} ${result.text}`);
+  }
   for (const [input, options, status, what] of [
     [new TextEncoder().encode("not a pdf"), {}, 10, "corrupt input"],
     [pdf, { math: "tex" }, 2, "a bad option"],
+    [pdf, { pages: -1 }, 2, "a page number below 1"],
   ]) {
     try {
       await rayopdf.convert(input, options);

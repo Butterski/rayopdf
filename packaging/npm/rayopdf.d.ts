@@ -110,6 +110,36 @@ export interface JsonBlock {
   markdown: string;
 }
 
+/** A form field of the JSON document, in the order of the form's field tree. */
+export interface JsonField {
+  /** Its full name, the partial names joined with ".". */
+  name: string;
+  type: "text" | "checkbox" | "radio" | "choice" | "signature" | "button";
+  /** null when it has none (always for passwords, signatures and pushbuttons); a check box's true or false; a radio group's chosen option; a choice field's selection, a list when several are selected. */
+  value: string | boolean | string[] | null;
+  /** The page of its first widget on a converted page. */
+  page: number;
+  /** That widget's box. */
+  box: Rect;
+  read_only: boolean;
+  required: boolean;
+}
+
+/** A markup annotation of the JSON document, page by page in the page's order. */
+export interface JsonAnnotation {
+  page: number;
+  type: "highlight" | "underline" | "strikeout" | "squiggly" | "note" | "freetext";
+  /** Each quad's bounding box, or the rectangle when it has no quads. */
+  boxes: Rect[];
+  /** Its comment. */
+  contents: string | null;
+  author: string | null;
+  /** As metadata's dates. */
+  date: string | null;
+  /** The four text markups: the page's text under their boxes, in reading order (null past a work budget only hostile files reach); null for the others. */
+  text: string | null;
+}
+
 /** The JSON document of format "json" (schema 1). */
 export interface JsonDocument {
   rayopdf: string;
@@ -129,6 +159,10 @@ export interface JsonDocument {
   }[];
   /** Only when the PDF has bookmarks; page null when the destination leads to none. */
   outline?: { level: number; title: string; page: number | null }[];
+  /** Only when the PDF has form fields with a widget on a converted page (annotations "all"). */
+  fields?: JsonField[];
+  /** Only when a converted page has markup annotations shown on screen (annotations "all"). */
+  annotations?: JsonAnnotation[];
   blocks: JsonBlock[];
 }
 
