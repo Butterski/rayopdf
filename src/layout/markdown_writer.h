@@ -21,6 +21,7 @@
 // document, the Markdown's words with tags in place of delimiters.
 #pragma once
 
+#include "layout/anchors.h"
 #include "layout/convert.h"
 #include "layout/forms.h"
 #include "layout/math.h"
@@ -96,6 +97,14 @@ struct WriteSettings {
     // Markdown: the document is an XFA form whose fields are not read (layout/forms.h XfaForm); a
     // comment says so after the one of a repaired file.
     bool xfa = false;
+    // Markdown, JSON, chunks and HTML: the blocks internal links lead to (layout/anchors.h), sorted by
+    // block; null for none. Each gets `<a id="pN-K"></a>` at its start: a heading's after its "#"
+    // marker, a paragraph's or list item's after its quote marks, indent, marker and task box, an
+    // image's before "![", a code block's on a line of its own before the fence, a pipe table's
+    // after its first "|", an HTML table's in its first cell; in HTML inside <hN>, <p> and <li>,
+    // before <pre> and <table>. The JSON block also gets "anchor":"pN-K" before "lines" (or
+    // "markdown").
+    const std::vector<BlockAnchor>* anchors = nullptr;
 };
 
 // A block's box on one page (`page` an index into the pages), on the upright page, in points with

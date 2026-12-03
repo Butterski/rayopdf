@@ -42,6 +42,7 @@ function flags(options, imageFolder) {
     `--figure-text=${options.figureText ?? "keep"}`,
     `--figures=${options.figures ?? "none"}`,
     `--json-detail=${options.jsonDetail ?? "blocks"}`,
+    `--internal-links=${options.internalLinks ?? "drop"}`,
     `--ocr=${options.ocr ?? "off"}`,
   ];
   if (options.password != null) out.push(`--password=${options.password}`);

@@ -118,6 +118,29 @@ def pdf_file(objects: list) -> bytes:
     return bytes(out)
 
 
+def linked_pdf() -> bytes:
+    """A one-page PDF showing "Back to the top" in Helvetica under a GoTo link to its own page."""
+    content = zlib.compress(b"BT /F1 12 Tf 72 700 Td (Back to the top) Tj ET")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >>"
+        b" /Contents 4 0 R /Annots [<< /Subtype /Link /Rect [72 696 180 712] /Dest [3 0 R /Fit] >>] >>",
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ]
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
+
+
 # A stand-in for the part of haystack-ai's API that rayopdf.integrations.haystack uses.
 HAYSTACK_STUB = '''
 import dataclasses
@@ -444,6 +467,15 @@ def main() -> int:
         lines = [line for block in result.data["blocks"] for line in block.get("lines", [])]
         check(any(line["text"] == "Hello from Python" and [w["text"] for w in line["words"]] == ["Hello", "from", "Python"]
                   for line in lines), "json_detail=words gives the lines and their words")
+        linked = linked_pdf()
+        check(rayopdf.convert(linked, internal_links="keep").text ==
+              '<a id="p1-1"></a>[Back to the top](#p1-1)\n' and
+              rayopdf.convert(linked).text == "Back to the top\n", "internal_links=keep links to the anchor")
+        try:
+            rayopdf.convert(linked, internal_links="yes")
+            check(False, "internal_links='yes' raises UsageError")
+        except rayopdf.UsageError as error:
+            check(error.status == 2 and "--internal-links" in str(error), "a bad internal_links is a usage error")
         result = rayopdf.convert(pdf_path, format="chunks", chunk_chars=256, plain=True, quotes="ascii",
                                  small_caps="keep", figure_text="drop", tables="pipe-latex", pages=(1, None))
         check(isinstance(result.data, list) and len(result.data) == 1 and

@@ -27,6 +27,14 @@ unsigned PageWorkers(unsigned asked, size_t pages) {
     return Batch::WorkerCount(asked, pages);
 }
 
+// Internal links are written (InternalLinks::Keep): Markdown, JSON, chunks or HTML, not plain, with
+// link annotations read.
+bool Anchored(const ConvertOptions& options) {
+    return options.internalLinks == InternalLinks::Keep && !options.plain && options.annotations != AnnotationMode::None &&
+           (options.format == OutputFormat::Markdown || options.format == OutputFormat::Json ||
+            options.format == OutputFormat::Chunks || options.format == OutputFormat::Html);
+}
+
 // What one conversion holds from its first stage to its last, in the order it is made (the
 // pool's threads end before the pages they read go).
 struct Conversion {
@@ -39,7 +47,8 @@ struct Conversion {
     Text::FontCache fonts;
     std::vector<OutlineEntry> outline;
     Structure structure;
-    std::vector<std::vector<PageLink>> links;  // the JSON output's, a list a page (empty otherwise)
+    // The JSON output's, and the GoTo links internal links anchor: a list a page (empty otherwise).
+    std::vector<std::vector<PageLink>> links;
 };
 
 // A page just interpreted: its counters into its quality, and its OCR route. They read the page
@@ -143,13 +152,14 @@ struct DocumentParts {
     int last;
     bool structure;                // ConvertOptions::structure
     DocumentMetadata* metadata;    // the JSON or HTML output's, or null
-    bool json;                     // the JSON output: outline targets, page labels and link targets too
+    bool json;                     // the JSON output: outline targets and page labels too
+    bool links;                    // the link lists exist (JSON, or internal links): their targets resolved
     std::vector<FormField>* fields;  // the JSON output's form fields (--annotations=all only), or null
 
     static bool Read(void* context) {
         const DocumentParts& parts = *static_cast<const DocumentParts*>(context);
         ReadOutline(*parts.document, parts.conversion->outline, parts.json);
-        if (parts.json) ResolveLinkTargets(*parts.document, parts.conversion->links);
+        if (parts.links) ResolveLinkTargets(*parts.document, parts.conversion->links);
         if (parts.structure && parts.first <= parts.last)
             ReadStructure(*parts.document, parts.first, parts.last, parts.conversion->structure);
         if (parts.metadata) ReadMetadata(*parts.document, *parts.metadata);
@@ -176,7 +186,7 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
         pages.resize(static_cast<size_t>(last - first + 1));
         quality.resize(pages.size());
         if (options.ocr.mode != OcrMode::Off) conversion->routes.resize(pages.size());
-        if (options.format == OutputFormat::Json) conversion->links.resize(pages.size());
+        if (options.format == OutputFormat::Json || Anchored(options)) conversion->links.resize(pages.size());
     }
     const unsigned workers = PageWorkers(options.pageWorkers, pages.size());
     if (workers > 1) {
@@ -229,6 +239,7 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
     output.chunkOverlap = options.chunkOverlap;
     output.chunkBy = options.chunkBy;
     output.jsonDetail = options.jsonDetail;
+    output.internalLinks = Anchored(options) ? InternalLinks::Keep : InternalLinks::Drop;
     output.features = options.features;
     output.metadata = &metadata;
     output.fields = &fields;
@@ -240,7 +251,7 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
                  first <= last && XfaForm(document, first - 1, last - 1);
     // Form fields with the annotations' text only: --annotations=links reads as 1.1 did.
     DocumentParts parts{&document, conversion.get(), first - 1, last - 1, options.structure,
-                        json || html ? &metadata : nullptr, json,
+                        json || html ? &metadata : nullptr, json, !conversion->links.empty(),
                         json && options.annotations == AnnotationMode::All ? &fields : nullptr};
     const DocumentRead read{&DocumentParts::Read, &parts};
     ConvertPages(pages, quality, conversion->outline, false, markdown, report, &images, &conversion->structure,
@@ -268,20 +279,23 @@ void Convert(const Document& document, const ConvertOptions& options, std::strin
         use = ExactUse::Format;
     std::unique_ptr<Conversion> conversion;
     if (use == ExactUse::Used) {
-        // The check converts the pages without writing images or running OCR, with Unicode math;
-        // when the caller asked for none of these, that conversion is also the fallback.
+        // The check converts the pages without writing images, running OCR or anchoring internal
+        // links, with Unicode math; when the caller asked for none of these, that conversion is
+        // also the fallback.
         ConvertOptions check = options;
         check.imageDirectory.clear();
         check.imageLinkPrefix.clear();
         check.ocr.mode = OcrMode::Off;
         check.math = MathMode::Unicode;
+        check.internalLinks = InternalLinks::Drop;
         conversion = ConvertDocument(document, check, markdown, report);
         ExactMatch match;
         if (SourceMatchesPages(source, markdown, match)) {
             markdown.assign(source.data(), source.size());
         } else {
             use = ExactUse::Mismatch;
-            if (!options.imageDirectory.empty() || options.ocr.mode != OcrMode::Off || options.math != MathMode::Unicode)
+            if (!options.imageDirectory.empty() || options.ocr.mode != OcrMode::Off || options.math != MathMode::Unicode ||
+                options.internalLinks == InternalLinks::Keep)
                 conversion.reset();
         }
     }

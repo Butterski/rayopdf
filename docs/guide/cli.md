@@ -163,6 +163,7 @@ Each is off by default.
 | `--quotes=ascii` | Write typographic quotation marks (‘ ’ ‚ ‛ “ ” „ ‟) as `'` and `"`. Dashes and other punctuation stay as printed. | `--quotes=keep`: as printed |
 | `--small-caps=keep` | Write a heading set in small capitals as printed, every letter a capital (`## V. CONCLUSION`). | `--small-caps=lower`: the source's case (`## V. Conclusion`) |
 | `--figure-text=drop` | Leave out a figure's own text: on a page with a figure caption, the blocks that stand in or beside a drawn figure or image (tick labels, axis titles, legends, a diagram's labels) and do not read as prose. Captions, subfigure captions (`(b) …`) and sentences near a figure stay. | `--figure-text=keep`: written as paragraphs |
+| `--internal-links=keep` | Write links to places in the document (a link annotation that leads to a page) as links to an anchor at the block they lead to: `[see Section 2](#p5-3)`, and that block starts with `<a id="p5-3"></a>` (page 5, its third block). The block is the one below the point the link's destination shows, else the first on its page; a link to a page outside `--pages` stays text. In Markdown, JSON, chunks and HTML; not with `--plain`. | `--internal-links=drop`: their text only |
 
 By default (`--tables=auto`) a table is a pipe table, unless a cell spanning rows, or spanning
 columns below the header rows, needs HTML; that HTML has no extra spaces.

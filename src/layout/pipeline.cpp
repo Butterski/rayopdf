@@ -2,6 +2,7 @@
 #include "layout/pipeline.h"
 
 #include "layout/figure_render.h"
+#include "layout/anchors.h"
 #include "layout/figures.h"
 #include "layout/images.h"
 #include "layout/inspect_writer.h"
@@ -214,6 +215,12 @@ void ConvertPages(std::vector<PageData>& pages, const std::vector<PageTextQualit
     // Figures written as images (--figures) take their places once the text's blocks stand, which
     // they leave as they are.
     if (!tree && images && images->figures != FigureFormat::None) PlaceFigureBlocks(pages, blocks);
+    // Internal links: GoTo links become links to anchors at the blocks they lead to.
+    std::vector<BlockAnchor> anchors;
+    if (output && output->internalLinks == InternalLinks::Keep && !output->plain && output->links &&
+        (output->format == OutputFormat::Markdown || output->format == OutputFormat::Json ||
+         output->format == OutputFormat::Chunks || output->format == OutputFormat::Html))
+        AnchorInternalLinks(pages, blocks, *output->links, anchors, report);
     if (output && output->quotes == Quotes::Ascii) {
         std::string scratch;
         for (PageData& page : pages) AsciiQuotes(page, scratch);
@@ -232,6 +239,7 @@ void ConvertPages(std::vector<PageData>& pages, const std::vector<PageTextQualit
         settings.fields = output->fields;
         settings.links = output->links;
         settings.xfa = output->xfa;
+        settings.anchors = anchors.empty() ? nullptr : &anchors;
     }
     if (output && output->format == OutputFormat::Json) {
         WriteJson(pages, blocks, repaired, output->metadata, &outline, markdown, counts, math, settings);

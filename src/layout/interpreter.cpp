@@ -555,7 +555,7 @@ private:
     std::string_view formDa_;
     bool needAppearances_ = false;
     uint32_t annotationsDrawn_ = 0;
-    std::vector<PageLink>* links_ = nullptr;  // Run's `links`: the JSON output's, or null
+    std::vector<PageLink>* links_ = nullptr;  // Run's `links`: the JSON output's or internal links', or null
     uint32_t lookups_ = 0;  // Tf, gs and BDC run past the operator budget (Spend)
 };
 
@@ -1878,7 +1878,7 @@ void Interpreter::ReadLink(const PdfValue& annot) {
     if (!area && !listed) return;
     const PdfValue& action = doc_.Get(annot, "A");
     const bool uriAction = doc_.Get(action, "S").IsName("URI");
-    // A GoTo link, the JSON output's only: its destination, resolved once every page is read.
+    // A GoTo link, listed only: its destination, resolved once every page is read.
     const PdfValue* target = !uriAction && listed ? Destinations(doc_).TargetOf(annot) : nullptr;
     if (!uriAction && !target) return;
     const PdfValue& uri = doc_.Get(action, "URI");
@@ -2332,9 +2332,38 @@ void InterpretPage(const Document& document, Text::FontCache& fonts, int index, 
 
 void ResolveLinkTargets(const Document& document, std::vector<std::vector<PageLink>>& links) {
     Destinations destinations(document);
-    for (std::vector<PageLink>& page : links)
-        for (PageLink& link : page)
-            if (link.target) link.page = destinations.PageOf(*link.target) + 1;
+    for (std::vector<PageLink>& page : links) {
+        for (PageLink& link : page) {
+            if (!link.target) continue;
+            PdfSpan<PdfValue> items;
+            const int index = destinations.PageOf(*link.target, &items);
+            link.page = index + 1;
+            // The point the destination shows (§12.3.2.2): XYZ's left and top, FitH's and FitBH's
+            // top, FitV's and FitBV's left, FitR's left and top; null or missing numbers give none.
+            // On the upright page: the CropBox's origin is (0, 0); a turned page gives none.
+            if (index < 0 || items.size() < 3 || !items[1].IsName() || document.Rotate(index) != 0) continue;
+            const std::string_view kind = items[1].Name();
+            size_t left = 0, top = 0;  // the items' indices, 0 for none
+            if (kind == "XYZ") {
+                left = 2, top = 3;
+            } else if (kind == "FitH" || kind == "FitBH") {
+                top = 2;
+            } else if (kind == "FitV" || kind == "FitBV") {
+                left = 2;
+            } else if (kind == "FitR") {
+                left = 2, top = 5;
+            }
+            // Within a page's reach (a user unit up to 14,400 points), so the float holds it.
+            const PdfRect crop = document.CropBox(index);
+            double value = 0;
+            const auto take = [&](size_t at, double origin, float& out) {
+                if (at != 0 && at < items.size() && document.Number(items[at], value) && std::fabs(value - origin) < 1e6)
+                    out = static_cast<float>(value - origin);
+            };
+            take(left, crop.x0, link.left);
+            take(top, crop.y0, link.top);
+        }
+    }
 }
 
 void ReadOutline(const Document& document, std::vector<OutlineEntry>& out, bool targets) {

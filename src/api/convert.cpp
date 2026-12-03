@@ -58,6 +58,8 @@ Layout::ConvertOptions LayoutOptions(const Options& options) {
     out.smallCaps = options.smallCaps == SmallCaps::Keep ? Layout::SmallCaps::Keep : Layout::SmallCaps::Lower;
     out.figureText = options.figureText == FigureText::Drop ? Layout::FigureText::Drop : Layout::FigureText::Keep;
     out.figures = options.figures == Figures::Png ? Layout::FigureFormat::Png : Layout::FigureFormat::None;
+    out.internalLinks =
+        options.internalLinks == InternalLinks::Keep ? Layout::InternalLinks::Keep : Layout::InternalLinks::Drop;
     out.pageWorkers = options.workers;
     return out;
 }

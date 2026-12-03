@@ -34,7 +34,7 @@ class RayoPdfLoader(BaseLoader):
     `describe_image(target, data)`, the images are converted in memory and each image link's text
     is what the callable returns for the image (None keeps it). Other keyword arguments are
     rayopdf.convert's options (chunk_chars, chunk_overlap, chunk_by, pages, password, math, plain,
-    images and figures, ...), not `format`."""
+    images, figures, internal_links, ...), not `format`."""
 
     def __init__(self, file_path: Union[str, os.PathLike], *, mode: str = "chunks",
                  describe_image: Optional[Callable[[str, bytes], Optional[str]]] = None, **options: Any) -> None:

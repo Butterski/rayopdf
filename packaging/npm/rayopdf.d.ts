@@ -18,6 +18,8 @@ export interface ConvertOptions {
   figureText?: "keep" | "drop";
   /** Captioned vector figures (plots, diagrams) also written as PNG images beside the other images ("png", with images), or not (default). */
   figures?: "none" | "png";
+  /** Links to places in the document as their text (default), or as links to anchors <a id="pN-K"></a> at their targets. */
+  internalLinks?: "drop" | "keep";
   /** OCR needs the native add-on, which WebAssembly cannot start: "auto" and "force" find none. */
   ocr?: "off" | "auto" | "force";
   /** User or owner password of an encrypted PDF. */
@@ -108,6 +110,8 @@ export interface JsonBlock {
   alt?: string;
   quote?: number;
   alert?: "note" | "tip" | "important" | "warning" | "caution";
+  /** With internalLinks "keep": the id of the anchor its markdown holds ("p2-1"), when a link leads to it. */
+  anchor?: string;
   lines?: JsonLine[];
   markdown: string;
 }

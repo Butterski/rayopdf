@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -184,12 +185,15 @@ struct MarkupBox {
 // its own beside the page, never the link areas the Markdown uses): a URI action's (uriLength > 0,
 // the URI in the page's PageData::text as LinkArea's) or a GoTo link's, whose destination
 // (`target`: its /Dest or its GoTo action's /D, unresolved) ResolveLinkTargets turns into `page`
-// (1-based; 0 when it leads to no page) once every page is read.
+// (1-based; 0 when it leads to no page) once every page is read, with the point it shows on that
+// upright page where the destination gives one (`left`, `top`; NaN when it gives none, or the page
+// is turned by /Rotate).
 struct PageLink {
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     uint32_t uri = 0, uriLength = 0;
     const PdfValue* target = nullptr;
     int page = 0;
+    float left = std::numeric_limits<float>::quiet_NaN(), top = std::numeric_limits<float>::quiet_NaN();
 };
 
 // A straight axis-aligned piece of a painted path, as painted (a stroke widened by its line width,

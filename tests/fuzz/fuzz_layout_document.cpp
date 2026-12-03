@@ -12,7 +12,8 @@
 // --plain, --tables=html, --tables=pipe or --tables=pipe-latex (by the size again),
 // --furniture=keep, --quotes=ascii, --small-caps=keep and --figure-text=drop;
 // or Markdown with a feature sink (`rayopdf --features`) counting the edge rows, which must be
-// the same Markdown.
+// the same Markdown. The JSON, chunks and inspector, HTML or text conversions take
+// --internal-links=keep when the input's last byte is odd.
 // Seeds: `python3 tools/fuzz.py seeds` (real PDFs).
 
 #include "layout/convert.h"
@@ -33,9 +34,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     std::string out;
     RayoPdf::Layout::ConvertReport report;
     RayoPdf::Layout::Convert(*document, options, out, report);
+    const RayoPdf::Layout::InternalLinks links =
+        data[size - 1] & 1 ? RayoPdf::Layout::InternalLinks::Keep : RayoPdf::Layout::InternalLinks::Drop;
     switch (size % 5) {
     case 0:
         options.format = RayoPdf::Layout::OutputFormat::Json;
+        options.internalLinks = links;
         options.jsonDetail = size % 15 == 0   ? RayoPdf::Layout::JsonDetail::Blocks
                              : size % 15 == 5 ? RayoPdf::Layout::JsonDetail::Lines
                                               : RayoPdf::Layout::JsonDetail::Words;
@@ -44,6 +48,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         break;
     case 1:
         options.format = RayoPdf::Layout::OutputFormat::Chunks;
+        options.internalLinks = links;
         options.chunkChars = RayoPdf::Layout::kMinChunkChars;
         if (size % 15 != 1) options.chunkOverlap = RayoPdf::Layout::kMinChunkChars / 2;
         if (size % 15 == 11) options.chunkBy = RayoPdf::Layout::ChunkBy::Page;
@@ -58,6 +63,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         options.format = size % 15 == 2   ? RayoPdf::Layout::OutputFormat::Inspect
                          : size % 15 == 7 ? RayoPdf::Layout::OutputFormat::Html
                                           : RayoPdf::Layout::OutputFormat::Text;
+        options.internalLinks = links;
         RayoPdf::Layout::Convert(*document, options, out, report);
         if (options.format != RayoPdf::Layout::OutputFormat::Text
                 ? out.compare(0, 15, "<!DOCTYPE html>") != 0 || out.find("<script") != std::string::npos

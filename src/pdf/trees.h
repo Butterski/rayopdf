@@ -82,8 +82,10 @@ void ReadNumberTree(const Document& document, const PdfValue& root,
 class Destinations {
 public:
     explicit Destinations(const Document& document) : document_(document) {}
-    // The 0-based index of the page `destination` (resolved or not) leads to, or -1.
-    int PageOf(const PdfValue& destination);
+    // The 0-based index of the page `destination` (resolved or not) leads to, or -1. `view`, when
+    // given and a page is found, receives the explicit destination's array ([page /XYZ left top
+    // zoom], [page /FitH top], ...), a view of the document's objects.
+    int PageOf(const PdfValue& destination, PdfSpan<PdfValue>* view = nullptr);
     // The destination of an outline item or a link annotation `item` (resolved): its /Dest, else
     // the /D of its action /A when that is a GoTo action; null when it has neither.
     const PdfValue* TargetOf(const PdfValue& item) const;

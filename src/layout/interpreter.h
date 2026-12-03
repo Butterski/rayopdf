@@ -89,14 +89,15 @@ struct PageStats {
 };
 
 // Interprets page `index` (0-based) of `document` into `page` (cleared first), with its
-// annotations as `annotations` asks. `links` (the JSON output's, else null), cleared first, also
-// gets the page's link annotations, URI and GoTo (none when `annotations` is None).
+// annotations as `annotations` asks. `links` (the JSON output's or internal links', else null),
+// cleared first, also gets the page's link annotations, URI and GoTo (none when `annotations` is
+// None).
 void InterpretPage(const Document& document, Text::FontCache& fonts, int index, AnnotationMode annotations,
                    std::vector<PageLink>* links, PageData& page, PageStats& stats);
 
 // The pages the GoTo links of `links` (one list a page) lead to, through the document's
 // destinations (an explicit destination, or one named in the catalog's /Dests or /Names /Dests;
-// pdf/trees.h).
+// pdf/trees.h), and the point the destination shows on that page (PageLink::left, top).
 void ResolveLinkTargets(const Document& document, std::vector<std::vector<PageLink>>& links);
 
 // The document outline (§12.3.3), depth-first, at most kMaxOutlineEntries entries. `targets` also

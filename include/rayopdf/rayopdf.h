@@ -47,6 +47,9 @@ enum class Figures : uint8_t { None, Png };
 enum class JsonDetail : uint8_t { Blocks, Lines, Words };
 // Chunks closed by size only, or also at every page.
 enum class ChunkBy : uint8_t { Size, Page };
+// Links to places in the document (GoTo links) left as their text, or written as links to anchors
+// <a id="pN-K"></a> at the blocks they lead to (Markdown, JSON, chunks and HTML; not plain).
+enum class InternalLinks : uint8_t { Drop, Keep };
 
 // The command line's exit code for the same outcome.
 enum class Status : int {
@@ -85,6 +88,7 @@ struct Options {
     uint32_t chunkOverlap = 0;               // Chunks: bytes of the chunk before each begins with (at most chunkChars / 2)
     ChunkBy chunkBy = ChunkBy::Size;         // Chunks: Page also closes a chunk at every page
     JsonDetail jsonDetail = JsonDetail::Blocks;  // Json: each block's lines, or lines and words, too
+    InternalLinks internalLinks = InternalLinks::Drop;  // Keep: GoTo links as links to anchors
     std::string imageDirectory, imageLinkPrefix;  // empty directory: no images
     unsigned workers = 1;                    // page threads, 0: automatic
 };

@@ -48,7 +48,7 @@ class RayoPdfToDocument:
     data)` (format markdown, html or chunks), the images are converted in memory and each image
     link's text is what the callable returns for the image (None keeps it); its errors propagate.
     Other keyword arguments are rayopdf.convert's options (chunk_chars, chunk_overlap, chunk_by,
-    pages, password, math, plain, images and figures, ...)."""
+    pages, password, math, plain, images, figures, internal_links, ...)."""
 
     def __init__(self, format: str = "markdown", *,
                  describe_image: Optional[Callable[[str, bytes], Optional[str]]] = None, **options: Any) -> None:

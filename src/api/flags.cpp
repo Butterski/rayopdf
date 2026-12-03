@@ -239,6 +239,16 @@ FlagStatus ParseDocumentFlag(std::string_view arg, DocumentOptions& options, std
             error = "--figures takes none or png: " + std::string(mode);
             return FlagStatus::Invalid;
         }
+    } else if (StartsWith(arg, "--internal-links=")) {
+        const std::string_view mode = arg.substr(17);
+        if (mode == "drop") {
+            options.convert.internalLinks = Layout::InternalLinks::Drop;
+        } else if (mode == "keep") {
+            options.convert.internalLinks = Layout::InternalLinks::Keep;
+        } else {
+            error = "--internal-links takes drop or keep: " + std::string(mode);
+            return FlagStatus::Invalid;
+        }
     } else {
         return FlagStatus::Unknown;
     }

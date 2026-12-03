@@ -37,7 +37,7 @@ void ReadNumberTree(const Document& document, const PdfValue& root,
               out.end());
 }
 
-int Destinations::PageOf(const PdfValue& destination) {
+int Destinations::PageOf(const PdfValue& destination, PdfSpan<PdfValue>* view) {
     const PdfValue* d = &document_.Resolve(destination);
     if (d->IsName()) {
         d = &document_.Get(document_.Get(document_.Catalog(), "Dests"), d->Name());
@@ -64,7 +64,9 @@ int Destinations::PageOf(const PdfValue& destination) {
     const PdfValue* page = &document_.Resolve(items[0]);
     const uintptr_t key = reinterpret_cast<uintptr_t>(page);
     const auto at = std::lower_bound(pages_.begin(), pages_.end(), std::make_pair(key, -1));
-    return at != pages_.end() && at->first == key && page->IsDict() ? at->second : -1;
+    if (at == pages_.end() || at->first != key || !page->IsDict()) return -1;
+    if (view) *view = items;
+    return at->second;
 }
 
 const PdfValue* Destinations::TargetOf(const PdfValue& item) const {

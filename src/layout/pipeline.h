@@ -38,7 +38,7 @@ struct DocumentRead {
 
 // What the writer writes when it is not plain Markdown (ConvertOptions::format, pageMarkers,
 // furniture, plain, tables, quotes, smallCaps, figureText, chunkChars, chunkOverlap, chunkBy,
-// jsonDetail), and how the conversion runs (oneShot).
+// jsonDetail, internalLinks), and how the conversion runs (oneShot).
 struct OutputSettings {
     OutputFormat format = OutputFormat::Markdown;
     bool pageMarkers = false;                    // Markdown only (WriteMarkdown)
@@ -52,10 +52,15 @@ struct OutputSettings {
     uint32_t chunkOverlap = 0;                   // Chunks only (WriteSettings::chunkOverlap)
     ChunkBy chunkBy = ChunkBy::Size;             // Chunks only (WriteSettings::chunkBy)
     JsonDetail jsonDetail = JsonDetail::Blocks;  // JSON only (WriteSettings::jsonDetail)
+    // Keep: the GoTo links of `links` (resolved, ResolveLinkTargets) written as links to anchors at
+    // their targets (layout/anchors.h), in Markdown, JSON, chunks and HTML without `plain`.
+    InternalLinks internalLinks = InternalLinks::Drop;
     const FeatureSink* features = nullptr;       // developer mode: edge-row features
     const DocumentMetadata* metadata = nullptr;  // JSON's "metadata"; read by then when a DocumentRead fills it
     const std::vector<FormField>* fields = nullptr;  // JSON's "fields" (WriteSettings::fields); likewise
-    const std::vector<std::vector<PageLink>>* links = nullptr;  // JSON's pages' "links" (WriteSettings::links)
+    // The pages' link annotations: JSON's pages' "links" (WriteSettings::links), and the GoTo links
+    // internalLinks Keep anchors.
+    const std::vector<std::vector<PageLink>>* links = nullptr;
     bool xfa = false;                            // Markdown: the XFA comment (WriteSettings::xfa)
     bool oneShot = false;                        // ConvertOptions::oneShot: stage storage freed once the pages are past it
 };

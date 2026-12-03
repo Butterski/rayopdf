@@ -19,6 +19,10 @@ RayoPDF writes [GitHub Flavored Markdown](https://github.github.com/gfm/):
 
 - **Headings** `#` to `######`, levels taken from the document's styles or its structure tree.
 - **Paragraphs**, with emphasis, strikethrough, code spans and links where the PDF has them.
+  Links to places in the document become links to anchors with `--internal-links=keep`:
+  `[see Section 2](#p5-3)`, the block it leads to starting with `<a id="p5-3"></a>` (after a
+  heading's `#`, a list item's marker, on a line of its own before a code block's fence, after a
+  pipe table's first `|`).
 - **Lists.** Items keep their printed markers. Numbers followed by `.` or `)` become ordered
   items with the printed numbers (`4)` stays `4)`). Any other marker, such as `a.`, `(e)`, `iv)`
   or `[12]`, stays as text at the start of an unordered item: `- (e) No charge`. A printed check
@@ -153,8 +157,10 @@ Then, by type:
 | `image` | `file` (the link target, or `null` when the image was not written) and `alt`. |
 | `footnote` | `number`. |
 
-Any block may also have `quote` (its block-quote depth, when above 0) and, on the first block of
-an alert, `alert` (`note`, `tip`, `important`, `warning` or `caution`).
+Any block may also have `quote` (its block-quote depth, when above 0), on the first block of
+an alert `alert` (`note`, `tip`, `important`, `warning` or `caution`) and, with
+`--internal-links=keep`, on a block a link leads to `anchor`: the id of the anchor its `markdown`
+holds (`"p5-3"`), just before `lines` (or `markdown`).
 
 With `--json-detail=lines` or `--json-detail=words`, every block also has `lines`, just before
 `markdown`:

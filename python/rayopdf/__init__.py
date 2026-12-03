@@ -181,7 +181,7 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
             tables: str = "auto", quotes: str = "keep", small_caps: str = "lower", figure_text: str = "keep",
             figures: str = "none",
             chunk_chars: Optional[int] = None, chunk_overlap: int = 0, chunk_by: str = "size",
-            json_detail: str = "blocks", structure: bool = True,
+            json_detail: str = "blocks", internal_links: str = "drop", structure: bool = True,
             annotations: Union[bool, str] = True, exact: bool = True, ocr: str = "off",
             ocr_addon: Union[None, str, os.PathLike] = None, workers: int = 1) -> Result:
     """Converts a PDF (a path, or its bytes) as `rayopdf --convert` does.
@@ -195,7 +195,8 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
     boxes); chunk_overlap:
     with format chunks, each chunk begins with up to this many bytes of the one before (its
     "overlap" gives how many); chunk_by: size or page (with format chunks, a chunk also ends at
-    every page); ocr: off,
+    every page); internal_links: drop or keep (links to places in the document as their text, or
+    as links to anchors <a id="pN-K"></a> at their targets); ocr: off,
     auto or force (the rayopdf-ocr add-on, found as the command line finds it, or `ocr_addon`);
     images: True (the image files in memory, in Result.images, linked as IMAGE_LINKS/NAME, by
     default images/NAME), a folder the image files are written to (linked as FOLDER/NAME, or
@@ -218,8 +219,9 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
     args = [f"--format={format}", f"--math={math}", f"--furniture={furniture}", f"--tables={tables}",
             f"--quotes={quotes}", f"--small-caps={small_caps}", f"--figure-text={figure_text}",
             f"--figures={figures}",
-            f"--json-detail={json_detail}", f"--chunk-overlap={int(chunk_overlap)}", f"--chunk-by={chunk_by}",
-            f"--ocr={ocr}", f"--workers={int(workers)}"]
+            f"--json-detail={json_detail}", f"--internal-links={internal_links}",
+            f"--chunk-overlap={int(chunk_overlap)}", f"--chunk-by={chunk_by}", f"--ocr={ocr}",
+            f"--workers={int(workers)}"]
     if password is not None:
         args.append(f"--password={password}")
     if pages is not None:

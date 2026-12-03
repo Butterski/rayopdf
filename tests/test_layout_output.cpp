@@ -3,8 +3,9 @@
 // plain text without inline markup, emphasis delimiters a CommonMark reader takes as such, every
 // table as HTML or as a pipe table, page furniture kept, ASCII quotes, small-capitals headings as
 // printed, the exact recovery they turn off, chunks for retrieval (WriteChunks), the layout
-// inspector (WriteInspect), the JSON output's lines and words, plain text (WriteText) and HTML
-// (WriteHtml). Exit codes 2000-2049 and 2650-2699.
+// inspector (WriteInspect), the JSON output's lines and words, plain text (WriteText), HTML
+// (WriteHtml) and internal links (layout/anchors.h). Exit codes 2000-2049, 2650-2699 and
+// 2900-2949.
 #include "check.h"
 #include "exact_builder.h"
 #include "pdf_builder.h"
@@ -16,6 +17,7 @@
 #include "pdf/document.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -1283,6 +1285,184 @@ void TestMarkedTextBudget() {
                   2043);
 }
 
+// A GoTo link over [x0, x1] x [y0, y1] to page `page` (1-based), at the point (`left`, `top`) when
+// given, as ResolveLinkTargets leaves it.
+PageLink GoTo(float x0, float y0, float x1, float y1, int page, float top = NAN, float left = NAN) {
+    PageLink link;
+    link.x0 = x0, link.y0 = y0, link.x1 = x1, link.y1 = y1;
+    link.page = page;
+    link.top = top, link.left = left;
+    return link;
+}
+
+// Page 1: "Please see 2 for details." (a link over "see 2" to page 2 without a point) and "Cited in
+// [12, 13]." (links over "12" and "13" to the points above page 2's two paragraphs); page 2:
+// the heading "Results" and two paragraphs.
+std::vector<PageData> CrossPages() {
+    std::vector<PageData> pages{NewPage(1), NewPage(2)};
+    AddText(pages[0], "Please see 2 for details.", 72, 700, 10);
+    AddText(pages[0], "Cited in [12, 13].", 72, 600, 10);
+    AddText(pages[1], "Results", 72, 740, 24);
+    AddText(pages[1], "The first finding holds.", 72, 700, 10);
+    AddText(pages[1], "The second finding holds too.", 72, 500, 10);
+    return pages;
+}
+
+const std::vector<std::vector<PageLink>> kCrossLinks = {
+    {GoTo(107, 697, 132, 709, 2), GoTo(122, 597, 132, 609, 2, 712, 72), GoTo(142, 597, 152, 609, 2, 512)},
+    {},
+};
+
+OutputSettings LinkSettings(OutputFormat format, InternalLinks mode = InternalLinks::Keep,
+                            const std::vector<std::vector<PageLink>>* links = &kCrossLinks) {
+    OutputSettings settings;
+    settings.format = format;
+    settings.internalLinks = mode;
+    settings.links = links;
+    return settings;
+}
+
+// Every Markdown link to an anchor of `out` ("](#ID)") has its anchor `<a id="ID"></a>` in `out`,
+// and so has every HTML link to one (`href="#ID"`).
+bool AnchorsFound(const std::string& out) {
+    for (const std::string_view open : {std::string_view("](#"), std::string_view("href=\"#")}) {
+        for (size_t at = out.find(open); at != std::string::npos; at = out.find(open, at + 1)) {
+            const size_t from = at + open.size();
+            const size_t end = out.find_first_of(")\"", from);
+            if (end == std::string::npos || !Contains(out, "<a id=\"" + out.substr(from, end - from) + "\"></a>"))
+                return false;
+        }
+    }
+    return true;
+}
+
+// A body paragraph with a footnote reference and its footnote at the foot of the page, on page 2;
+// page 1 links to the footnote's place.
+std::vector<PageData> NotePages() {
+    std::vector<PageData> pages{NewPage(1), NewPage(2)};
+    AddText(pages[0], "Look at the note.", 72, 700, 10);
+    float x = AddText(pages[1], "A claim that needs its source.", 72, 700, 10);
+    AddText(pages[1], "1", x, 704, 6);
+    x = AddText(pages[1], "1", 72, 104, 5);
+    AddText(pages[1], "Smith, Collected Essays, 2020.", x, 100, 8);
+    return pages;
+}
+
+// A PDF of three pages: page 1 shows "Go to alpha.", "Go to gamma." and "Go to delta." at y 700,
+// 660 and 620, each line under the link annotation of `annots` in order (their bodies' entries
+// after /Rect); page 2 "Alpha block text.", "Beta block text." and "Gamma block text." at y 700,
+// 500 and 300; page 3, turned by /Rotate 90 with `rotate`, "Delta first block." and "Delta second
+// block." at y 700 and 400. Pages are objects 3, 4 and 5.
+std::string LinkedPdf(const std::vector<std::string>& annots, bool rotate) {
+    static const char* const kLines[3][3] = {{"Go to alpha.", "Go to gamma.", "Go to delta."},
+                                             {"Alpha block text.", "Beta block text.", "Gamma block text."},
+                                             {"Delta first block.", "Delta second block.", nullptr}};
+    static const int kY[3][3] = {{700, 660, 620}, {700, 500, 300}, {700, 400, 0}};
+    Test::PdfBuilder b;
+    const int root = b.Reserve();
+    const int tree = b.Reserve();
+    for (int p = 0; p < 3; ++p) b.Reserve();
+    std::string list;
+    for (size_t i = 0; i < annots.size(); ++i) {
+        const int y = kY[0][i];
+        list += "<< /Subtype /Link /Rect [72 " + std::to_string(y - 4) + " 160 " + std::to_string(y + 12) + "] " +
+                annots[i] + " >> ";
+    }
+    for (int p = 0; p < 3; ++p) {
+        std::string content;
+        for (int l = 0; l < 3 && kLines[p][l]; ++l)
+            content += "BT /F1 12 Tf 72 " + std::to_string(kY[p][l]) + " Td (" + kLines[p][l] + ") Tj ET ";
+        const int stream = b.AddFlateStream("", content);
+        b.Set(3 + p, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font "
+                     "/Subtype /Type1 /BaseFont /Helvetica >> >> >> " +
+                         std::string(p == 0 ? "/Annots [" + list + "] " : "") + (p == 2 && rotate ? "/Rotate 90 " : "") +
+                         "/Contents " + std::to_string(stream) + " 0 R >>");
+    }
+    b.Set(root, "<< /Type /Catalog /Pages 2 0 R >>");
+    b.Set(tree, "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>");
+    return b.Build(root);
+}
+
+void TestInternalLinks() {
+    // Keep: the link's words link to the anchor of the block its target leads to, a page's first
+    // block without a point.
+    const std::string keep = Run(CrossPages, LinkSettings(OutputFormat::Markdown));
+    Show("internal links", keep);
+    RAYOPDF_CHECK(Contains(keep, "Please [see 2](#p2-1) for details.") && Contains(keep, "# <a id=\"p2-1\"></a>Results\n"),
+                  2900);
+    // Drop, and Keep without link lists: as without links.
+    const std::string none = Run(CrossPages, OutputSettings());
+    RAYOPDF_CHECK(Run(CrossPages, LinkSettings(OutputFormat::Markdown, InternalLinks::Drop)) == none &&
+                      Run(CrossPages, LinkSettings(OutputFormat::Markdown, InternalLinks::Keep, nullptr)) == none &&
+                      !Contains(none, "<a id") && !Contains(none, "]("),
+                  2901);
+    // A citation linked number by number: the closing bracket and the full stop stand outside the
+    // last link, the opening bracket inside the first is escaped; the points pick the paragraph
+    // below each.
+    RAYOPDF_CHECK(Contains(keep, "Cited in [\\[12](#p2-2), [13](#p2-3)].") && !Contains(keep, "]](") &&
+                      Contains(keep, "<a id=\"p2-2\"></a>The first finding") &&
+                      Contains(keep, "<a id=\"p2-3\"></a>The second finding") && AnchorsFound(keep),
+                  2904);
+    // A footnote is never a target: a point at it finds no block, and the link stays text.
+    const std::vector<std::vector<PageLink>> toNote = {{GoTo(72, 697, 160, 709, 2, 111)}, {}};
+    const std::string note = Run(NotePages, LinkSettings(OutputFormat::Markdown, InternalLinks::Keep, &toNote));
+    Show("internal link to a footnote", note);
+    RAYOPDF_CHECK(Contains(note, "[^1]: Smith") && !Contains(note, "<a id") && !Contains(note, "](#"), 2905);
+    // HTML: <a href> and the anchor inside the heading.
+    const std::string html = Run(CrossPages, LinkSettings(OutputFormat::Html));
+    Show("internal links html", html);
+    RAYOPDF_CHECK(Contains(html, "<a href=\"#p2-1\">see 2</a>") && Contains(html, "<h1><a id=\"p2-1\"></a>Results</h1>") &&
+                      AnchorsFound(html),
+                  2906);
+    // JSON: the block's "anchor", and its Markdown with the anchor and the links.
+    const std::string json = Run(CrossPages, LinkSettings(OutputFormat::Json));
+    Show("internal links json", json);
+    const std::vector<std::string> markdown = Strings(json, "markdown");
+    RAYOPDF_CHECK(Strings(json, "anchor") == std::vector<std::string>({"p2-1", "p2-2", "p2-3"}) &&
+                      Contains(json, "\"anchor\":\"p2-1\",\"markdown\":\"# <a id=\\\"p2-1\\\"></a>Results\"") &&
+                      markdown.size() == 5 && markdown[0] == "Please [see 2](#p2-1) for details.",
+                  2907);
+    // Chunks: the heading path without the anchor.
+    const std::string chunks = Run(CrossPages, LinkSettings(OutputFormat::Chunks));
+    Show("internal links chunks", chunks);
+    RAYOPDF_CHECK(Contains(chunks, "\"heading_path\":[\"Results\"]") && Contains(chunks, "(#p2-1)"), 2908);
+    // Plain text: neither links nor anchors.
+    OutputSettings plain = LinkSettings(OutputFormat::Markdown);
+    plain.plain = true;
+    const std::string flat = Run(CrossPages, plain);
+    RAYOPDF_CHECK(!Contains(flat, "<a id") && !Contains(flat, "](") && Contains(flat, "Please see 2 for details."), 2909);
+    // Every link written has its anchor in the same output: the chunks' Markdown, the JSON blocks'.
+    std::string pieces;
+    for (const std::string& md : Strings(chunks, "markdown")) pieces += md + "\n";
+    std::string blocks;
+    for (const std::string& md : markdown) blocks += md + "\n";
+    RAYOPDF_CHECK(AnchorsFound(pieces) && Contains(pieces, "(#p2-3)") && AnchorsFound(blocks), 2910);
+
+    // Through a PDF: /Fit leads to page 2's first block, /XYZ to the block below its point (left
+    // given), a GoTo action's /XYZ on page 3 to the block below it; on a page turned by /Rotate,
+    // to its first block.
+    const std::vector<std::string> annots = {"/Dest [4 0 R /Fit]", "/Dest [4 0 R /XYZ 72 315 0]",
+                                             "/A << /S /GoTo /D [5 0 R /XYZ null 420 null] >>"};
+    ConvertOptions options;
+    options.ocr.mode = OcrMode::Off;
+    options.internalLinks = InternalLinks::Keep;
+    const std::string upright = ConvertPdf(LinkedPdf(annots, false), options);
+    Show("internal links pdf", upright);
+    RAYOPDF_CHECK(Contains(upright, "(#p2-1)") && Contains(upright, "<a id=\"p2-1\"></a>Alpha") &&
+                      Contains(upright, "(#p2-3)") && Contains(upright, "<a id=\"p2-3\"></a>Gamma") &&
+                      Contains(upright, "(#p3-2)") && Contains(upright, "<a id=\"p3-2\"></a>Delta second") &&
+                      !Contains(upright, "p2-2") && AnchorsFound(upright),
+                  2902);
+    // A target outside --pages stays text.
+    options.firstPage = options.lastPage = 1;
+    const std::string first = ConvertPdf(LinkedPdf(annots, false), options);
+    RAYOPDF_CHECK(Contains(first, "Go to alpha.") && !Contains(first, "](") && !Contains(first, "<a id"), 2903);
+    options.firstPage = options.lastPage = 0;
+    const std::string turned = ConvertPdf(LinkedPdf(annots, true), options);
+    Show("internal links rotated", turned);
+    RAYOPDF_CHECK(Contains(turned, "(#p3-1)") && !Contains(turned, "p3-2") && AnchorsFound(turned), 2911);
+}
+
 } // namespace
 
 int main() {
@@ -1310,6 +1490,7 @@ int main() {
     TestHtml();
     TestLimitsReported();
     TestMarkedTextBudget();
+    TestInternalLinks();
     std::puts("layout output tests passed");
     return 0;
 }

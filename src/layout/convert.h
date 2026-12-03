@@ -76,6 +76,12 @@ enum class FigureFormat : uint8_t { None, Png };
 // (their page, box and text), or each block's lines with their words (box and text).
 enum class JsonDetail : uint8_t { Blocks, Lines, Words };
 
+// GoTo links (a link annotation leading to a page of the document): left as their text (the
+// default), or with Keep written as links to an anchor `<a id="pN-K"></a>` placed at the block
+// their destination points to (layout/anchors.h), in Markdown, JSON, chunks and HTML. Plain output
+// and the text and inspector formats write neither.
+enum class InternalLinks : uint8_t { Drop, Keep };
+
 struct ConvertOptions {
     int firstPage = 1;         // 1-based, inclusive
     int lastPage = 0;          // 0: the last page
@@ -118,6 +124,8 @@ struct ConvertOptions {
     ChunkBy chunkBy = ChunkBy::Size;
     // JSON only: the blocks' lines, or their lines and words, besides their boxes.
     JsonDetail jsonDetail = JsonDetail::Blocks;
+    // GoTo links as links to anchors at their targets (InternalLinks::Keep).
+    InternalLinks internalLinks = InternalLinks::Drop;
     // Threads for the page-local stages of a document of several pages (roadmap D4): the pages are
     // interpreted, and their lines built, on up to this many threads; 0 is one per CPU the process
     // may run on, at most kDefaultPageWorkers, each started only once the pages read so far are

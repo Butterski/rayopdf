@@ -21,15 +21,16 @@ if (at < 0 || at + 1 >= process.argv.length) {
 const core = process.argv[at + 1];
 
 // A one-page PDF showing `text` in Helvetica, with a 64x64 RGB image drawn when `image`; with
-// `page`, that content instead of `text`.
-function onePagePdf(text, image = false, page = null) {
+// `page`, that content instead of `text`; with `link`, the text under a GoTo link to its own page.
+function onePagePdf(text, image = false, page = null, link = false) {
   const draw = image ? "q 128 0 0 128 72 500 cm /Im1 Do Q " : "";
   const content = deflateSync(Buffer.from(page ?? `${draw}BT /F1 12 Tf 72 700 Td (${text}) Tj ET`, "latin1"));
   const parts = [
     Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"),
     Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
     Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >>" +
-      (image ? " /XObject << /Im1 6 0 R >>" : "") + " >> /Contents 4 0 R >>"),
+      (image ? " /XObject << /Im1 6 0 R >>" : "") + " >> /Contents 4 0 R" +
+      (link ? " /Annots [<< /Subtype /Link /Rect [72 696 300 712] /Dest [3 0 R /Fit] >>]" : "") + " >>"),
     Buffer.concat([Buffer.from(`<< /Length ${content.length} /Filter /FlateDecode >>\nstream\n`), content,
       Buffer.from("\nendstream")]),
     Buffer.from("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"),
@@ -87,6 +88,10 @@ try {
   check(result.data.blocks.some((block) => (block.lines ?? []).some((line) =>
     line.text === "Hello from WebAssembly" && line.words.map((word) => word.text).join(" ") === line.text)),
     "format json with jsonDetail words");
+  const linked = onePagePdf("Back to the top", false, null, true);
+  result = await rayopdf.convert(linked, { internalLinks: "keep" });
+  check(result.text === '<a id="p1-1"></a>[Back to the top](#p1-1)\n' &&
+    (await rayopdf.convert(linked)).text === "Back to the top\n", "internalLinks keep links to the anchor");
   result = await rayopdf.convert(pdf, { format: "chunks", chunkChars: 256, plain: true, quotes: "ascii",
     smallCaps: "keep", figureText: "drop", tables: "pipe-latex", pages: [1, null] });
   check(Array.isArray(result.data) && result.data.length === 1 &&

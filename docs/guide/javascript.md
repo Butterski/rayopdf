@@ -51,6 +51,7 @@ console.log((await convert(new Uint8Array(readFileSync("paper.pdf")))).text)'
 | `smallCaps` | `"lower"` (default), `"keep"` |
 | `figureText` | `"keep"` (default), `"drop"` |
 | `figures` | `"none"` (default), `"png"`: each captioned vector figure also as a PNG image (with `images`) |
+| `internalLinks` | `"drop"` (default), `"keep"`: `--internal-links` (links to places in the document as links to anchors) |
 | `chunkChars` | 256 to 1,000,000 bytes a chunk (default 4,000) |
 | `chunkOverlap` | bytes of the chunk before each chunk begins with, at most half of `chunkChars` (default 0) |
 | `chunkBy` | `"size"` (default), `"page"`: a chunk also ends at every page |

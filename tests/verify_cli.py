@@ -452,6 +452,56 @@ def check_output_features(c: Checker, work: Path, hello: str) -> None:
                                                  for b in answer["json"].get("blocks", [])), repr(answer)[:300])
 
 
+def build_link_pdf() -> bytes:
+    """Two pages: page 1 "See the results." under a GoTo link to the top of page 2, page 2 the
+    heading "Results" over "Growth was steady." in Helvetica."""
+    pages = [b"BT /F1 12 Tf 72 700 Td (See the results.) Tj ET",
+             b"BT /F1 24 Tf 72 740 Td (Results) Tj ET BT /F1 12 Tf 72 700 Td (Growth was steady.) Tj ET"]
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>"]
+    for i, content in enumerate(pages):
+        data = zlib.compress(content)
+        link = b"<< /Subtype /Link /Rect [72 696 180 712] /Dest [5 0 R /XYZ 0 792 0] >>"
+        annots = b" /Annots [" + link + b"]" if i == 0 else b""
+        objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >>"
+                       b" /Contents %d 0 R" % (4 + 2 * i) + annots + b" >>")
+        objects.append(b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(data) + data + b"\nendstream")
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    out = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for i, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
+
+
+def check_internal_links(c: Checker) -> None:
+    """--internal-links=keep writes a GoTo link as a link to the anchor of the block it leads to
+    (Markdown, HTML, a serve request's args); drop, the default, writes it as text; a bad value is a
+    usage error."""
+    linked = c.write("linked.pdf", build_link_pdf())
+    plain = c.run("--convert", linked, "-")
+    r = c.run("--convert", linked, "-", "--internal-links=keep")
+    text = r.stdout.decode("utf-8")
+    c.check("internal links kept", r.returncode == 0 and "[See the results.](#p2-1)" in text and
+            '# <a id="p2-1"></a>Results' in text, repr(text))
+    r = c.run("--convert", linked, "-", "--internal-links=drop")
+    c.check("internal links dropped", r.returncode == 0 and r.stdout == plain.stdout and b"](#" not in r.stdout,
+            repr(r.stdout))
+    r = c.run("--convert", linked, "-", "--internal-links=keep", "--format=html")
+    c.check("internal links in HTML", r.returncode == 0 and b'<a href="#p2-1">' in r.stdout and
+            b'<a id="p2-1"></a>' in r.stdout, repr(r.stdout[-300:]))
+    c.check("bad internal links", c.run("--convert", linked, "-", "--internal-links=yes").returncode == 2)
+    request = json.dumps({"id": 1, "input": linked, "args": ["--internal-links=keep"]}).encode() + b"\n"
+    lines = records(c.run("--serve", "--json", stdin=request).stdout)
+    c.check("serve takes --internal-links", len(lines) == 2 and "(#p2-1)" in lines[1].get("markdown", ""),
+            repr(lines)[:300])
+
+
 def check_chunks(c: Checker, work: Path, hello: str) -> None:
     """--format=chunks: JSON Lines whose unsplit blocks' Markdown, joined, is the Markdown output and
     whose block indices run in order; --chunk-chars takes 256 to 1000000 (else a usage error);
@@ -834,6 +884,7 @@ def main() -> int:
 
         check_output_features(c, work, hello)
         check_figures(c, work)
+        check_internal_links(c)
         check_chunks(c, work, hello)
         check_inspect(c, work, hello)
         check_text(c, work, hello)

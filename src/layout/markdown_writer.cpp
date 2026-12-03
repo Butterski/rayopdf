@@ -249,6 +249,44 @@ void AppendImageTag(std::string& out, const PageData& page, const ImageBox& imag
     out += "\">";
 }
 
+// `<a id="pN-K"></a>`: the anchor internal links lead to (WriteSettings::anchors).
+void AppendAnchor(std::string& out, const BlockAnchor& anchor) {
+    out += "<a id=\"p";
+    out += std::to_string(anchor.page);
+    out.push_back('-');
+    out += std::to_string(anchor.ordinal);
+    out += "\"></a>";
+}
+
+// The length of the anchor AppendAnchor writes that `s` starts with, else 0.
+size_t AnchorLength(std::string_view s) {
+    if (s.substr(0, 8) != "<a id=\"p") return 0;
+    size_t at = 8;
+    for (int part = 0; part < 2; ++part) {
+        const size_t digits = at;
+        while (at < s.size() && s[at] >= '0' && s[at] <= '9') ++at;
+        if (at == digits || at >= s.size() || s[at] != (part == 0 ? '-' : '"')) return 0;
+        ++at;
+    }
+    return s.substr(at, 5) == "></a>" ? at + 5 : 0;
+}
+
+// The anchors of WriteSettings::anchors, looked up by blocks in increasing order.
+class AnchorCursor {
+public:
+    explicit AnchorCursor(const std::vector<BlockAnchor>* anchors) : anchors_(anchors) {}
+    // The anchor of block `block` (no smaller than the block asked before), or null.
+    const BlockAnchor* At(uint32_t block) {
+        if (!anchors_) return nullptr;
+        while (next_ < anchors_->size() && (*anchors_)[next_].block < block) ++next_;
+        return next_ < anchors_->size() && (*anchors_)[next_].block == block ? &(*anchors_)[next_] : nullptr;
+    }
+
+private:
+    const std::vector<BlockAnchor>* anchors_;
+    size_t next_ = 0;
+};
+
 class Writer {
 public:
     Writer(const std::vector<PageData>& pages, const BlockList& blocks, std::string& out, WriteCounts& counts, MathMode math,
@@ -260,6 +298,8 @@ public:
         for (const NoteRef& r : noteRefs_) letterRefs_ = letterRefs_ || r.count == 3;
     }
 
+    // Internal links are written (WriteSettings::anchors): a "#" link's closing bracket follows it.
+    void SetInternalLinks(bool on) { internalLinks_ = on; }
     // The block's text as one Markdown line; `styles` writes emphasis, code spans and links.
     void Inline(const Block& block, bool styles);
     // Inline's words after StyleWords (and FindFormulas): runs of one style and script, links,
@@ -379,6 +419,7 @@ private:
     bool plainOutput_ = false;
     // WriteSettings::smallCaps Lower: a small-capitals heading's small capitals as lower-case letters.
     bool smallCapsLower_ = true;
+    bool internalLinks_ = false;  // SetInternalLinks
     // WriteText: plain output (plainOutput_) without escapes or inline images, footnote references
     // as "[n]", code without its fence.
     bool text_ = false;
@@ -874,13 +915,28 @@ void Writer::StyleWords(bool styles) {
             counts_.links++;
             // Clause punctuation ending the link's last word follows the link: an annotation drawn
             // over whole words takes in "reference," with its comma. A full stop stays: a linked
-            // reference entry ends with its own.
+            // reference entry ends with its own. An internal link's closing bracket without its
+            // opening one follows it too, with the punctuation after it: "13]" and "17]." of the
+            // citations "[12, 13]" and "[14, 17]." linked number by number (a bracket left inside
+            // would close no link, and the link would be lost).
             Word& last = words_[end - 1];
             const bool opened = text.find('(') != std::string_view::npos;
+            const bool internal =
+                internalLinks_ && !uri.empty() && uri[0] == '#' && text.find('[') == std::string_view::npos;
+            if (internal) {
+                for (uint32_t k = last.count - 1; k > 0; --k) {
+                    const std::string_view t = Text(refs_[last.first + k]);
+                    if (t == "]") {
+                        last.linkTrim = last.count - k;
+                        break;
+                    }
+                    if (t.size() != 1 || std::string_view(".,;:!?)").find(t[0]) == std::string_view::npos) break;
+                }
+            }
             while (last.linkTrim + 1 < last.count) {
                 const std::string_view t = Text(refs_[last.first + last.count - 1 - last.linkTrim]);
                 if (t.size() != 1 || std::string_view(",;:").find(t[0]) == std::string_view::npos) {
-                    if (!(t == ")" && !opened)) break;
+                    if (!(t == ")" && !opened) && !(t == "]" && internal)) break;
                 }
                 last.linkTrim++;
             }
@@ -1846,9 +1902,25 @@ void Writer::WriteWords(const Block& block) {
                     continue;
                 }
             }
+            // Inside an internal link every bracket of the text is escaped: one left unbalanced
+            // ("([15", "[35]. [35") would take the link's own brackets and break the link.
+            const bool brackets = internalLinks_ && !html_ && !text_ && openLink >= 0 && !openUri.empty() &&
+                                  openUri[0] == '#' && script == kScriptNone && !(styles[k] & kStyleCode);
+            const auto bracket = [&](uint32_t j) {
+                const std::string_view t = Text(refs[j]);
+                return t.size() == 1 && (t[0] == '[' || t[0] == ']');
+            };
+            if (brackets && bracket(k)) {
+                SetStyle(styles[k], k);
+                out_.push_back('\\');
+                out_.append(Text(refs[k]));
+                blockStart = false;
+                ++k;
+                continue;
+            }
             uint32_t runEnd = k + 1;
             while (runEnd < stop && refs[runEnd].script == script && styles[runEnd] == styles[k] &&
-                   !(refs[runEnd].flags & kGlyphImage))
+                   !(refs[runEnd].flags & kGlyphImage) && !(brackets && bracket(runEnd)))
                 ++runEnd;
             // An unraised "(a)" reference inside the run ends it.
             if (letterRefs && script == kScriptNone)
@@ -2268,11 +2340,32 @@ void TrimNoteEnd(std::string& out) {
     while (!out.empty() && out.back() == ' ') out.pop_back();
 }
 
+// Puts `anchor` into the table written to `out` from `from`: a pipe table's after its first "|", an
+// HTML table's after its first cell's tag (at its start when it has neither).
+void AnchorTable(std::string& out, size_t from, const BlockAnchor& anchor, bool html) {
+    size_t at = std::string::npos;
+    if (html) {
+        for (size_t i = out.find('<', from); i != std::string::npos; i = out.find('<', i + 1)) {
+            if (out.compare(i, 3, "<th") != 0 && out.compare(i, 3, "<td") != 0) continue;
+            at = out.find('>', i);
+            break;
+        }
+    } else {
+        at = out.find('|', from);
+    }
+    at = at == std::string::npos ? from : at + 1;
+    std::string text;
+    AppendAnchor(text, anchor);
+    out.insert(at, text);
+}
+
 } // namespace
 
 void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bool repaired, std::string& out,
                    WriteCounts& counts, MathMode math, const WriteSettings& settings, std::vector<WrittenBlock>* written) {
     Writer writer(pages, list, out, counts, math, settings.plain, settings.smallCaps == SmallCaps::Lower);
+    writer.SetInternalLinks(settings.anchors != nullptr);
+    AnchorCursor anchors(settings.anchors);
     const bool styles = !settings.plain;
     if (repaired) out += "<!-- rayopdf: the file was damaged and has been repaired; text may be missing -->\n";
     if (settings.xfa) out += "<!-- rayopdf: this PDF is an XFA form; its fields are not read -->\n";
@@ -2327,6 +2420,7 @@ void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bo
         }
         prefix.clear();
         for (int q = 0; q < block.quote; ++q) prefix += "> ";
+        const BlockAnchor* anchor = anchors.At(static_cast<uint32_t>(&block - list.blocks.data()));
         if (block.alert != 0 && block.quote > 0) {
             static const char* const kAlerts[] = {"NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"};
             out += prefix;
@@ -2347,6 +2441,7 @@ void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bo
             out += prefix;
             out.append(std::max<int>(1, std::min<int>(6, block.level)), '#');
             out.push_back(' ');
+            if (anchor) AppendAnchor(out, *anchor);
             if ((block.smallCaps > 0 || block.number != 0) && writer.PlainHeading(block)) break;
             writer.Inline(block, false);
             break;
@@ -2354,6 +2449,7 @@ void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bo
             counts.paragraphs++;
             out += prefix;
             if (block.listParagraph) out.append(static_cast<size_t>(contentColumn[std::min<int>(block.depth, 8)]), ' ');
+            if (anchor) AppendAnchor(out, *anchor);
             if (math == MathMode::Latex && writer.Display(block)) break;
             writer.Inline(block, styles);
             break;
@@ -2371,11 +2467,17 @@ void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bo
             contentColumn[depth] = indent + static_cast<int>(marker.size()) + 1;
             for (int d = depth + 1; d < 9; ++d) contentColumn[d] = contentColumn[depth] + 2 * (d - depth);
             if (block.task) out += block.task == 2 ? "[x] " : "[ ] ";
+            if (anchor) AppendAnchor(out, *anchor);
             writer.Inline(block, styles);
             break;
         }
         case BlockKind::Code:
             counts.codeBlocks++;
+            if (anchor) {
+                out += prefix;
+                AppendAnchor(out, *anchor);
+                out.push_back('\n');
+            }
             writer.Code(block, prefix);
             break;
         case BlockKind::Footnote: {
@@ -2409,8 +2511,10 @@ void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bo
             if (parts.empty()) break;
             html = html || settings.tables == TableFormat::Html;
             counts.tables++;
+            const size_t tableFrom = out.size();
             if (html && !written) {
                 WriteHtmlTable(parts, out, settings.tables == TableFormat::Html);
+                if (anchor) AnchorTable(out, tableFrom, *anchor, true);
                 break;
             }
             // The JSON output (`written`) takes every cell's inline Markdown, an HTML table's too;
@@ -2458,16 +2562,18 @@ void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bo
             if (html) {
                 counts.links = links;
                 WriteHtmlTable(parts, out, settings.tables == TableFormat::Html);
+                if (anchor) AnchorTable(out, tableFrom, *anchor, true);
                 break;
             }
             WriteGfmTable(parts, out, settings.tables != TableFormat::Pipe && settings.tables != TableFormat::PipeLatex,
                           settings.tables == TableFormat::PipeLatex);
+            if (anchor) AnchorTable(out, tableFrom, *anchor, false);
             break;
         }
         case BlockKind::Image: {
-            const BlockLine& anchor = list.lines[block.first];
-            const PageData& page = pages[anchor.page];
-            const ImageBox& image = page.images[page.lines[anchor.line].first];
+            const BlockLine& first = list.lines[block.first];
+            const PageData& page = pages[first.page];
+            const ImageBox& image = page.images[page.lines[first.line].first];
             const std::string_view name = page.ImageName(image);
             if (image.state != ImageState::Written) {
                 out += "<!-- rayopdf: image on page ";
@@ -2478,6 +2584,7 @@ void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bo
                 break;
             }
             out += prefix;
+            if (anchor) AppendAnchor(out, *anchor);
             out += "![";
             // Alternate text (a tagged figure's /Alt, else the text OCR read in the image) on one
             // line, with what would end the link text or start other markup escaped.
@@ -2642,6 +2749,8 @@ void WriteText(const std::vector<PageData>& pages, const BlockList& list, std::s
 void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool repaired, const DocumentMetadata* metadata,
                std::string& out, WriteCounts& counts, MathMode math, const WriteSettings& settings) {
     Writer writer(pages, list, out, counts, math, settings.plain, settings.smallCaps == SmallCaps::Lower, Dialect::Html);
+    writer.SetInternalLinks(settings.anchors != nullptr);
+    AnchorCursor anchors(settings.anchors);
     const bool styles = !settings.plain;
     out += "<!DOCTYPE html>\n<html";
     if (metadata && !metadata->language.empty()) {
@@ -2689,6 +2798,7 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
             }
         }
         const size_t depth = static_cast<size_t>(std::min<int>(block.depth, 8));
+        const BlockAnchor* anchor = anchors.At(static_cast<uint32_t>(&block - list.blocks.data()));
         if (block.kind == BlockKind::ListItem) {
             counts.listItems++;
             // Items deeper than this one end; one of the other kind at this depth ends its list.
@@ -2713,6 +2823,7 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
             }
             out += "<li>";
             if (block.task) out += block.task == 2 ? "<input type=\"checkbox\" checked disabled> " : "<input type=\"checkbox\" disabled> ";
+            if (anchor) AppendAnchor(out, *anchor);
             writer.Inline(block, styles);
             continue;
         }
@@ -2721,6 +2832,7 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
             closeLists(depth + 1);
             counts.paragraphs++;
             out += "\n<p>";
+            if (anchor) AppendAnchor(out, *anchor);
             if (!(math == MathMode::Latex && writer.Display(block))) writer.Inline(block, styles);
             out += "</p>";
             continue;
@@ -2738,6 +2850,7 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
             counts.headings++;
             const std::string level = std::to_string(std::max<int>(1, std::min<int>(6, block.level)));
             out += "<h" + level + ">";
+            if (anchor) AppendAnchor(out, *anchor);
             if (!((block.smallCaps > 0 || block.number != 0) && writer.PlainHeading(block))) writer.Inline(block, false);
             out += "</h" + level + ">\n";
             break;
@@ -2745,11 +2858,13 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
         case BlockKind::Paragraph:
             counts.paragraphs++;
             out += "<p>";
+            if (anchor) AppendAnchor(out, *anchor);
             if (!(math == MathMode::Latex && writer.Display(block))) writer.Inline(block, styles);
             out += "</p>\n";
             break;
         case BlockKind::Code:
             counts.codeBlocks++;
+            if (anchor) AppendAnchor(out, *anchor);
             writer.Code(block, std::string());
             out.push_back('\n');
             break;
@@ -2762,14 +2877,15 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
             }
             if (parts.empty()) break;
             counts.tables++;
+            if (anchor) AppendAnchor(out, *anchor);
             WriteHtmlTable(parts, out, settings.tables == TableFormat::Html);
             out.push_back('\n');
             break;
         }
         case BlockKind::Image: {
-            const BlockLine& anchor = list.lines[block.first];
-            const PageData& page = pages[anchor.page];
-            const ImageBox& image = page.images[page.lines[anchor.line].first];
+            const BlockLine& first = list.lines[block.first];
+            const PageData& page = pages[first.page];
+            const ImageBox& image = page.images[page.lines[first.line].first];
             if (image.state != ImageState::Written) {
                 out += "<!-- rayopdf: image on page ";
                 out += std::to_string(block.number);
@@ -2779,6 +2895,7 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
                 break;
             }
             out += "<p>";
+            if (anchor) AppendAnchor(out, *anchor);
             AppendImageTag(out, page, image);
             out += "</p>\n";
             break;
@@ -3057,6 +3174,7 @@ BlockRole RoleOf(const std::vector<PageData>& pages, const BlockList& list, cons
     if (math == MathMode::Latex) {
         while (md.size() >= 2 && md[0] == '>' && md[1] == ' ') md.remove_prefix(2);
         while (!md.empty() && md[0] == ' ') md.remove_prefix(1);
+        md.remove_prefix(AnchorLength(md));
         if (md.substr(0, 2) == "$$") return BlockRole::Formula;
     }
     if (list.tagged || first.count == 0) return BlockRole::None;
@@ -3250,6 +3368,7 @@ void WriteJson(const std::vector<PageData>& pages, const BlockList& list, bool r
     AppendAnnotations(out, pages, text, counts);
     out += ",\"blocks\":[";
     std::vector<PageBox> boxes;
+    AnchorCursor anchors(settings.anchors);
     for (size_t w = 0; w < written.size(); ++w) {
         const WrittenBlock& entry = written[w];
         const Block& block = list.blocks[entry.block];
@@ -3324,6 +3443,14 @@ void WriteJson(const std::vector<PageData>& pages, const BlockList& list, bool r
             AppendKey(out, "alert");
             out += kAlerts[std::min<int>(block.alert, 5) - 1];
         }
+        if (const BlockAnchor* anchor = anchors.At(entry.block)) {
+            AppendKey(out, "anchor");
+            out += "\"p";
+            out += std::to_string(anchor->page);
+            out.push_back('-');
+            out += std::to_string(anchor->ordinal);
+            out.push_back('"');
+        }
         if (settings.jsonDetail != JsonDetail::Blocks)
             AppendBlockLines(out, pages, list, block, settings.jsonDetail == JsonDetail::Words, text);
         AppendKey(out, "markdown");
@@ -3339,13 +3466,14 @@ bool IsAsciiPunct(char c) {
     return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') || (c >= '{' && c <= '~');
 }
 
-// The text of a heading's Markdown into `text`: without quote marks, its "#" marker and backslash
-// escapes.
+// The text of a heading's Markdown into `text`: without quote marks, its "#" marker, its anchor
+// and backslash escapes.
 void HeadingText(std::string_view md, std::string& text) {
     while (md.size() >= 2 && md[0] == '>' && md[1] == ' ') md.remove_prefix(2);
     size_t at = 0;
     while (at < md.size() && md[at] == '#') ++at;
     if (at < md.size() && md[at] == ' ') ++at;
+    at += AnchorLength(md.substr(at));
     text.clear();
     for (; at < md.size(); ++at) {
         if (md[at] == '\\' && at + 1 < md.size() && IsAsciiPunct(md[at + 1])) ++at;
@@ -3500,7 +3628,7 @@ private:
 
 // The lines of a table or code block's Markdown that open (`head`) and close (`tail`) each piece
 // of it; false when it has no line between them (or is not as WriteMarkdown writes it). `starts`
-// holds where each line starts.
+// holds where each line starts. A code block's anchor line before its fence opens it too.
 bool LineFrame(BlockKind kind, std::string_view md, const std::vector<size_t>& starts, size_t& head, size_t& tail) {
     const size_t n = starts.size();
     const auto line = [&](size_t l) {
@@ -3509,7 +3637,10 @@ bool LineFrame(BlockKind kind, std::string_view md, const std::vector<size_t>& s
     };
     head = tail = 0;
     if (kind == BlockKind::Code) {
-        head = tail = 1;
+        std::string_view first = line(0);
+        while (first.size() >= 2 && first[0] == '>' && first[1] == ' ') first.remove_prefix(2);
+        head = !first.empty() && AnchorLength(first) == first.size() ? 2 : 1;
+        tail = 1;
     } else if (line(0).size() >= 7 && line(0).compare(line(0).size() - 7, 7, "<table>") == 0) {
         // HTML: "<table>", the header rows (<th> cells), the rows, "</table>".
         head = 1;
@@ -3540,7 +3671,7 @@ void WriteChunks(const std::vector<PageData>& pages, const BlockList& list, std:
     ChunkWriter chunks(pages, out, std::min<size_t>(settings.chunkOverlap, limit / 2));
     std::vector<PageBox> boxes;
     std::vector<size_t> starts;
-    std::string heading, piece;
+    std::string heading, piece, reopen;
     int openPage = 0;  // the page of the last block taken
     for (size_t w = 0; w < written.size(); ++w) {
         const WrittenBlock& entry = written[w];
@@ -3579,6 +3710,21 @@ void WriteChunks(const std::vector<PageData>& pages, const BlockList& list, std:
             const size_t n = starts.size();
             const std::string_view open = md.substr(0, starts[head]);  // with its line break
             const std::string_view close = tail > 0 ? md.substr(starts[n - tail] - 1) : std::string_view();
+            // A later piece opens without the anchor the first one holds: a code block's anchor
+            // line, a table's anchor in its header row.
+            if (settings.anchors) {
+                reopen.assign(open.data(), open.size());
+                if (block.kind == BlockKind::Code && head == 2) {
+                    reopen.erase(0, starts[1]);
+                } else {
+                    for (size_t a = reopen.find("<a id=\"p"); a != std::string::npos; a = reopen.find("<a id=\"p", a + 1)) {
+                        if (const size_t length = AnchorLength(std::string_view(reopen).substr(a))) {
+                            reopen.erase(a, length);
+                            break;
+                        }
+                    }
+                }
+            }
             piece.assign(open.data(), open.size());
             bool body = false, first = true;
             for (size_t l = head; l < n - tail; ++l) {
@@ -3588,7 +3734,10 @@ void WriteChunks(const std::vector<PageData>& pages, const BlockList& list, std:
                     piece.append(close.data(), close.size());
                     chunks.Piece(index, piece, boxes, page, "\n\n", first);
                     first = false;
-                    piece.assign(open.data(), open.size());
+                    if (settings.anchors)
+                        piece.assign(reopen);
+                    else
+                        piece.assign(open.data(), open.size());
                     body = false;
                 }
                 if (body) piece.push_back('\n');
