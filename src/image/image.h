@@ -102,6 +102,8 @@ struct GrayImage {
     // its data lacks are white, so the pixels always cover the whole of image space.
     uint32_t sourceWidth = 0;
     uint32_t sourceHeight = 0;
+    // It covers what is under it: no /ImageMask stencil, no soft or stencil mask, no colour key.
+    bool opaque = true;
 };
 
 // The gray pixels of image XObject `image` (as EncodeXObject takes it). With `maxSide` > 0 and a

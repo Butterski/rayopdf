@@ -41,8 +41,11 @@ bool StartCanvas(float x0, float y0, float x1, float y1, float scale, OcrCanvas&
 float ImageScale(const ImageBox& image);
 
 // Draws `pixels` (`width` x `height` gray, rows top to bottom), placed by `matrix` (a b c d e f:
-// the image's unit square, first row at y = 1, to page space), onto `canvas`, darker winning.
-void DrawGray(OcrCanvas& canvas, const uint8_t* pixels, uint32_t width, uint32_t height, const float matrix[6]);
+// the image's unit square, first row at y = 1, to page space), onto `canvas` within `box` (x0, y0,
+// x1, y1 on the page: the placement's bounding box, clipped). An `opaque` image covers what is
+// under it (images come in paint order); another one only darkens it (a stencil, a masked image).
+void DrawGray(OcrCanvas& canvas, const uint8_t* pixels, uint32_t width, uint32_t height, const float matrix[6],
+              bool opaque, const float box[4]);
 
 // The canvas over the region showing `images` (indices into page.images), at the resolution of the
 // finest of them: how many could be decoded and drawn (0: nothing to OCR).

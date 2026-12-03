@@ -2061,6 +2061,9 @@ Status Gray(const Source& src, uint32_t maxSide, uint64_t maxPixels, GrayImage& 
     const Status status = DecodeImage(src, maxPixels, d, maxSide);
     if (status != Status::Ok) return status;
     ComposeGray(d, maxSide, out);
+    // A stencil, a decoded soft or stencil mask, or a colour key lets what is under it show.
+    out.opaque = !src.Entry("ImageMask", "IM").Bool(false) &&
+                 !(d.maskDecoded && (d.kind == MaskKind::Soft || d.kind == MaskKind::Stencil)) && !d.image.keyed;
     return Status::Ok;
 }
 

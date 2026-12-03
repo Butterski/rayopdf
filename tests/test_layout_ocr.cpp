@@ -13,12 +13,14 @@
 #include "common/file.h"
 #include "common/ocr_protocol.h"
 #include "layout/convert.h"
+#include "layout/interpreter.h"
 #include "layout/ocr_client.h"
 #include "layout/ocr_layer.h"
 #include "layout/ocr_route.h"
 #include "layout/ocr_tables.h"
 #include "layout/pipeline.h"
 #include "pdf/document.h"
+#include "text/font.h"
 
 #include <algorithm>
 #include <chrono>
@@ -627,22 +629,80 @@ void TestCanvas() {
     std::string img(4 * 2, static_cast<char>(0xFF));
     img[0] = 0;  // top left pixel
     const float upright[6] = {100, 0, 0, 50, 0, 0};
-    DrawGray(canvas, reinterpret_cast<const uint8_t*>(img.data()), 4, 2, upright);
+    const float anywhere[4] = {-1e9f, -1e9f, 1e9f, 1e9f};
+    DrawGray(canvas, reinterpret_cast<const uint8_t*>(img.data()), 4, 2, upright, false, anywhere);
     RAYOPDF_CHECK(uint8_t(canvas.pixels[0]) == 0 && uint8_t(canvas.pixels[24]) == 0 && uint8_t(canvas.pixels[25]) == 255 &&
                       uint8_t(canvas.pixels[size_t(24) * 100]) == 0 && uint8_t(canvas.pixels[size_t(25) * 100]) == 255,
                   1221);
     // Rotated a quarter turn (an image drawn sideways): its top-left pixel lands bottom left.
     RAYOPDF_CHECK(StartCanvas(0, 0, 50, 100, 1.0f, canvas), 1221);
     const float turned[6] = {0, 100, -50, 0, 50, 0};
-    DrawGray(canvas, reinterpret_cast<const uint8_t*>(img.data()), 4, 2, turned);
+    DrawGray(canvas, reinterpret_cast<const uint8_t*>(img.data()), 4, 2, turned, false, anywhere);
     RAYOPDF_CHECK(uint8_t(canvas.pixels[size_t(99) * 50 + 0]) == 0 && uint8_t(canvas.pixels[size_t(99) * 50 + 30]) == 255 &&
                       uint8_t(canvas.pixels[0]) == 255,
                   1221);
-    // Darker wins where images overlap.
+    // Masked images: darker wins where they overlap.
     std::string mid(4, static_cast<char>(128));
     const float whole[6] = {50, 0, 0, 100, 0, 0};
-    DrawGray(canvas, reinterpret_cast<const uint8_t*>(mid.data()), 2, 2, whole);
+    DrawGray(canvas, reinterpret_cast<const uint8_t*>(mid.data()), 2, 2, whole, false, anywhere);
     RAYOPDF_CHECK(uint8_t(canvas.pixels[size_t(99) * 50]) == 0 && uint8_t(canvas.pixels[0]) == 128, 1221);
+
+    // An opaque image covers what is under it, within its box; a masked one only darkens.
+    RAYOPDF_CHECK(StartCanvas(0, 0, 50, 100, 1.0f, canvas), 1224);
+    std::string dark(4, static_cast<char>(64)), white(4, static_cast<char>(0xFF));
+    DrawGray(canvas, reinterpret_cast<const uint8_t*>(dark.data()), 2, 2, whole, true, anywhere);
+    const float top[6] = {50, 0, 0, 50, 0, 50};
+    const float topBox[4] = {0, 50, 50, 100};
+    DrawGray(canvas, reinterpret_cast<const uint8_t*>(white.data()), 2, 2, top, true, topBox);
+    const float bottom[6] = {50, 0, 0, 50, 0, 0};
+    const float bottomBox[4] = {0, 0, 50, 50};
+    DrawGray(canvas, reinterpret_cast<const uint8_t*>(white.data()), 2, 2, bottom, false, bottomBox);
+    RAYOPDF_CHECK(uint8_t(canvas.pixels[size_t(10) * 50 + 10]) == 255 && uint8_t(canvas.pixels[size_t(90) * 50 + 10]) == 64,
+                  1224);
+    // The box limits the pixels drawn: an opaque white image boxed to the left half.
+    const float leftBox[4] = {0, 0, 25, 100};
+    DrawGray(canvas, reinterpret_cast<const uint8_t*>(white.data()), 2, 2, whole, true, leftBox);
+    RAYOPDF_CHECK(uint8_t(canvas.pixels[size_t(90) * 50 + 10]) == 255 && uint8_t(canvas.pixels[size_t(90) * 50 + 40]) == 64,
+                  1224);
+}
+
+// Whole-page OCR's raster paints a page's images in paint order: a white panel over a dark page
+// image is white; a stencil drawn last darkens where it paints and leaves the rest as it was.
+void TestCanvasPaintOrder() {
+    Test::PdfBuilder b;
+    const int catalog = b.Reserve();
+    const int pages = b.Reserve();
+    const std::string gray = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Width 8 /Height 8";
+    const int dark = b.AddStream(gray, std::string(64, '\x40'));
+    const int panel = b.AddStream(gray, std::string(64, '\xFF'));
+    // Rows 0-3 paint (bit 0), rows 4-7 do not.
+    const int stencil = b.AddStream("/Type /XObject /Subtype /Image /ImageMask true /Width 8 /Height 8",
+                                    std::string(4, '\x00') + std::string(4, '\xFF'));
+    const int content = b.AddFlateStream("", "q 612 0 0 792 0 0 cm /Dark Do Q q 306 0 0 396 0 396 cm /Panel Do Q\n"
+                                             "q 306 0 0 396 0 0 cm /Stencil Do Q");
+    const int page = b.Add("<< /Type /Page /Parent " + std::to_string(pages) +
+                           " 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Dark " + std::to_string(dark) +
+                           " 0 R /Panel " + std::to_string(panel) + " 0 R /Stencil " + std::to_string(stencil) +
+                           " 0 R >> >> /Contents " + std::to_string(content) + " 0 R >>");
+    b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R >>");
+    b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
+    const std::string pdf = b.Build(catalog);
+    std::unique_ptr<RayoPdf::Document> doc;
+    RAYOPDF_CHECK(RayoPdf::Document::Open(pdf, "", doc) == OpenStatus::Ok, 1225);
+    Text::FontCache fonts(*doc);
+    PageData data;
+    PageStats stats;
+    InterpretPage(*doc, fonts, 0, AnnotationMode::None, nullptr, data, stats);
+    RAYOPDF_CHECK(data.images.size() == 3, 1225);
+    OcrCanvas canvas;
+    RAYOPDF_CHECK(ComposeImages(*doc, data, {0, 1, 2}, 0, 0, 612, 792, canvas) == 3, 1225);
+    const auto at = [&](float x, float y) {
+        const uint32_t cx = static_cast<uint32_t>((x - canvas.x0) * canvas.scale);
+        const uint32_t cy = static_cast<uint32_t>((canvas.y1 - y) * canvas.scale);
+        return uint8_t(canvas.pixels[size_t(cy) * canvas.width + cx]);
+    };
+    RAYOPDF_CHECK(at(153, 594) == 255 && at(459, 594) == 0x40, 1225);       // the panel, the page image
+    RAYOPDF_CHECK(at(153, 300) == 0 && at(153, 100) == 0x40 && at(459, 100) == 0x40, 1225);  // the stencil
 }
 
 P::Line OcrLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, const std::string& text, uint16_t conf = 9000) {
@@ -1299,6 +1359,7 @@ int main() {
     TestChartNoText();
     TestImageRulings();
     TestCanvas();
+    TestCanvasPaintOrder();
     TestOcrGlyphs();
     TestOcrTypography();
     TestDiscovery();

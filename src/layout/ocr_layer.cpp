@@ -142,7 +142,8 @@ float ImageScale(const ImageBox& image) {
     return float(std::sqrt(double(image.width) * double(image.height) / det));
 }
 
-void DrawGray(OcrCanvas& canvas, const uint8_t* pixels, uint32_t width, uint32_t height, const float matrix[6]) {
+void DrawGray(OcrCanvas& canvas, const uint8_t* pixels, uint32_t width, uint32_t height, const float matrix[6],
+              bool opaque, const float box[4]) {
     if (canvas.width == 0 || width == 0 || height == 0) return;
     const double a = matrix[0], b = matrix[1], c = matrix[2], d = matrix[3], e = matrix[4], f = matrix[5];
     const double det = a * d - b * c;
@@ -155,6 +156,11 @@ void DrawGray(OcrCanvas& canvas, const uint8_t* pixels, uint32_t width, uint32_t
         const double cx = (x - canvas.x0) * canvas.scale, cy = (canvas.y1 - y) * canvas.scale;
         px0 = std::min(px0, cx), px1 = std::max(px1, cx), py0 = std::min(py0, cy), py1 = std::max(py1, cy);
     }
+    // Within the placement's box.
+    px0 = std::max(px0, (double(box[0]) - canvas.x0) * canvas.scale);
+    px1 = std::min(px1, (double(box[2]) - canvas.x0) * canvas.scale);
+    py0 = std::max(py0, (canvas.y1 - double(box[3])) * canvas.scale);
+    py1 = std::min(py1, (canvas.y1 - double(box[1])) * canvas.scale);
     const double cw = canvas.width, ch = canvas.height;
     if (!(px1 > 0 && py1 > 0 && px0 < cw && py0 < ch)) return;
     const uint32_t cx0 = static_cast<uint32_t>(std::max(0.0, std::floor(px0)));
@@ -175,7 +181,7 @@ void DrawGray(OcrCanvas& canvas, const uint8_t* pixels, uint32_t width, uint32_t
             const uint32_t ix = std::min(width - 1, static_cast<uint32_t>(u * width));
             const uint32_t iy = std::min(height - 1, static_cast<uint32_t>((1 - v) * height));
             const uint8_t value = pixels[size_t(iy) * width + ix];
-            if (value < out[cx]) out[cx] = value;
+            out[cx] = opaque ? value : std::min(value, out[cx]);
         }
     }
 }
@@ -203,7 +209,9 @@ uint32_t ComposeImages(const Document& document, const PageData& page, const std
                     std::max(1.0, std::ceil(std::max(image.width, image.height) * std::max(factor, 1e-6))));
         }
         if (ImageGray(document, page, image, gray, maxSide) != Image::Status::Ok) continue;
-        DrawGray(canvas, reinterpret_cast<const uint8_t*>(gray.pixels.data()), gray.width, gray.height, image.matrix);
+        const float box[4] = {image.x0, image.y0, image.x1, image.y1};
+        DrawGray(canvas, reinterpret_cast<const uint8_t*>(gray.pixels.data()), gray.width, gray.height, image.matrix,
+                 gray.opaque, box);
         drawn++;
     }
     return drawn;

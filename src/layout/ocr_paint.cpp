@@ -286,13 +286,20 @@ private:
         if (gray.width == 0 || gray.height == 0) return;
         const float m[6] = {float(gs_.ctm.a), float(gs_.ctm.b), float(gs_.ctm.c),
                             float(gs_.ctm.d), float(gs_.ctm.e), float(gs_.ctm.f)};
+        // The unit square's bounding box under the CTM: the image covers no more. Only whole-page
+        // OCR paints an opaque image over what is under it; the other modes darken.
+        const float box[4] = {m[4] + std::min(0.0f, m[0]) + std::min(0.0f, m[2]),
+                              m[5] + std::min(0.0f, m[1]) + std::min(0.0f, m[3]),
+                              m[4] + std::max(0.0f, m[0]) + std::max(0.0f, m[2]),
+                              m[5] + std::max(0.0f, m[1]) + std::max(0.0f, m[3])};
+        const bool opaque = mode_ == PaintMode::Page && gray.opaque;
         const uint8_t* pixels = reinterpret_cast<const uint8_t*>(gray.pixels.data());
-        DrawGray(canvas_, pixels, gray.width, gray.height, m);
+        DrawGray(canvas_, pixels, gray.width, gray.height, m, opaque, box);
         // In gray on the colour planes too.
         if (figure_ && colour_ && !colour_->green.empty()) {
             for (std::string* plane : {&colour_->green, &colour_->blue}) {
                 canvas_.pixels.swap(*plane);
-                DrawGray(canvas_, pixels, gray.width, gray.height, m);
+                DrawGray(canvas_, pixels, gray.width, gray.height, m, opaque, box);
                 canvas_.pixels.swap(*plane);
             }
         }
