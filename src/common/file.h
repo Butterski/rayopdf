@@ -56,7 +56,10 @@ private:
 
 // Creates or replaces the file at `path` (UTF-8) with `content`: written to a temporary file in the
 // same directory, then renamed over the target, so a failed write never leaves a partial file. "-"
-// writes to standard output. False when any step fails.
+// writes to standard output. On POSIX, "/dev/stdout" and "/dev/stderr" write to those streams, any
+// other path below /dev/ is written in place (/dev/null), and so is an existing file that is
+// neither regular nor a folder when no temporary file can be made beside it. False when any step
+// fails.
 bool WriteAll(const std::string& path, std::string_view content);
 
 // Creates the directory `path` (one level; its parent must exist) unless a directory is there

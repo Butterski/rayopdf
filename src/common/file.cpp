@@ -557,11 +557,34 @@ ReadStatus InputFile::Open(const std::string& path, uint64_t maximumBytes, std::
     return ReadStatus::Ok;
 }
 
+namespace {
+
+// Writes `content` into the existing file at `path` itself, truncated first: a device, or a
+// special file a temporary file cannot be made beside.
+bool WriteInPlace(const std::string& path, std::string_view content) {
+    const int fd = open(path.c_str(), O_WRONLY | O_TRUNC | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0) return false;
+    const bool ok = WriteFd(fd, content);
+    return close(fd) == 0 && ok;
+}
+
+} // namespace
+
 bool WriteAll(const std::string& path, std::string_view content) {
     if (path == "-") return WriteFd(STDOUT_FILENO, content);
+    if (path.compare(0, 5, "/dev/") == 0) {
+        if (path == "/dev/stdout") return WriteFd(STDOUT_FILENO, content);
+        if (path == "/dev/stderr") return WriteFd(STDERR_FILENO, content);
+        return WriteInPlace(path, content);
+    }
     std::string temp;
     const int fd = CreateTemporary(path, temp);
-    if (fd < 0) return false;
+    if (fd < 0) {
+        // No file can be made in the folder: a special file there is still written to.
+        struct stat info;
+        return stat(path.c_str(), &info) == 0 && !S_ISREG(info.st_mode) && !S_ISDIR(info.st_mode) &&
+               WriteInPlace(path, content);
+    }
     bool ok = WriteFd(fd, content);
     ok = close(fd) == 0 && ok;
     if (ok && rename(temp.c_str(), path.c_str()) == 0) return true;

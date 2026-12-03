@@ -714,6 +714,15 @@ def main() -> int:
                 repr(text))
         r = c.run("--convert", picture, "-")
         c.check("no images on standard output", r.returncode == 0 and b"![" not in r.stdout)
+        if os.name == "posix" and args.emulator is None:
+            # Outputs below /dev/ are written in place, never renamed over, and take no images.
+            r = c.run("--convert", hello, "/dev/null")
+            c.check("convert to /dev/null", r.returncode == 0 and r.stderr == b"", f"{r.returncode} {r.stderr!r}")
+            r = c.run("--convert", hello, "/dev/stdout")
+            c.check("convert to /dev/stdout", r.returncode == 0 and b"Hello World" in r.stdout,
+                    f"{r.returncode} {r.stderr!r}")
+            r = c.run("--convert", picture, "/dev/null")
+            c.check("picture to /dev/null", r.returncode == 0, f"{r.returncode} {r.stderr!r}")
 
         check_output_features(c, work, hello)
         check_chunks(c, work, hello)

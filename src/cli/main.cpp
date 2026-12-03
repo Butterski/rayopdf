@@ -262,12 +262,13 @@ std::string Relative(const std::string& from, const std::string& target) {
 }
 
 // Where images go and how the Markdown links them (D6): by default OUT-images/ beside OUT.md;
-// --images=none or Markdown on standard output (or in a serve answer, `output` empty): none;
-// --images=DIR: DIR, linked relative to OUT.md (to the working directory for "-" and "").
+// --images=none or Markdown on standard output, or on a device below /dev/ (not on Windows), or
+// in a serve answer (`output` empty): none; --images=DIR: DIR, linked relative to OUT.md (to the
+// working directory for "-", a device and "").
 void ChooseImageTarget(const std::string& output, const DocumentOptions& document, Layout::ConvertOptions& options) {
     options.imageDirectory.clear();
     options.imageLinkPrefix.clear();
-    const bool inline_ = output.empty() || output == "-";
+    const bool inline_ = output.empty() || output == "-" || (!kWindows && StartsWith(output, "/dev/"));
     if ((document.imagesGiven && document.images == "none") || (!document.imagesGiven && inline_)) return;
     std::string directory;
     if (document.imagesGiven) {
@@ -459,7 +460,7 @@ int ConvertFile(const std::string& input, const std::string& output, const Docum
         record.milliseconds = MillisecondsSince(start);
         std::string line;
         Batch::AppendRecord(line, record);
-        if (output == "-") {
+        if (output == "-" || output == "/dev/stdout") {
             File::WriteStandardError(line);
         } else {
             File::WriteStandardOutput(line);
