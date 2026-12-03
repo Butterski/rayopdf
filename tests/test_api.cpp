@@ -8,6 +8,9 @@
 #include "common/file.h"
 #include "rayopdf/rayopdf.h"
 
+#include <clocale>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #ifndef _WIN32
@@ -91,6 +94,55 @@ void TestUnwritableImages() {
 #endif
 }
 
+// A page whose multiline text field has no appearance: its value is drawn from /V in the font
+// and size of /DA (9.5 points).
+std::string FieldPdf() {
+    Test::PdfBuilder b;
+    const int catalog = b.Reserve();
+    const int pages = b.Reserve();
+    const std::string helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+    const int field = b.Add("<< /Type /Annot /Subtype /Widget /FT /Tx /Ff 4096 /T (notes) "
+                            "/V (First line\\rSecond line) /DA (/Helv 9.5 Tf 0 g) /Rect [72 560 300 680] >>");
+    const int stream = b.AddFlateStream("", "BT /F1 12 Tf 72 700 Td (Notes:) Tj ET");
+    const int page = b.Add("<< /Type /Page /Parent " + std::to_string(pages) +
+                           " 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 " + helvetica +
+                           " >> >> /Contents " + std::to_string(stream) + " 0 R /Annots [" + std::to_string(field) +
+                           " 0 R] >>");
+    b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R /AcroForm << /Fields [" +
+                       std::to_string(field) + " 0 R] /DR << /Font << /Helv " + helvetica + " >> >> >> >>");
+    b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
+    return b.Build(catalog);
+}
+
+void TestNumericLocale() {
+    // An embedder's setlocale (GTK, Qt, Python's locale.setlocale(LC_ALL, "")) changes no number
+    // the engine reads or writes: a field's synthesized value and the JSON boxes are the same
+    // under a locale with a decimal comma. Skipped where no such locale is installed.
+    const std::string pdf = FieldPdf();
+    Api::Options options;
+    options.format = Api::Format::Json;
+    options.jsonDetail = Api::JsonDetail::Words;
+    std::string expected;
+    Api::ConvertMemory(pdf, options, expected);
+    RAYOPDF_CHECK(expected.find("Second line") != std::string::npos, 1966);
+    bool comma = false;
+    for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "pl_PL.UTF-8"}) {
+        if (std::setlocale(LC_NUMERIC, name) && std::localeconv()->decimal_point[0] == ',') {
+            comma = true;
+            break;
+        }
+    }
+    if (!comma) {
+        std::setlocale(LC_NUMERIC, "C");
+        std::fputs("test_api: no locale with a decimal comma, check 1966 skipped\n", stderr);
+        return;
+    }
+    std::string out;
+    Api::ConvertMemory(pdf, options, out);
+    std::setlocale(LC_NUMERIC, "C");
+    RAYOPDF_CHECK(out == expected && out.find("Second line") != std::string::npos, 1966);
+}
+
 void TestAnnotationsFlag() {
     // --annotations=all|links|none, --no-annotations as none; anything else is invalid.
     Api::DocumentOptions options;
@@ -115,6 +167,7 @@ int main() {
     TestFailures();
     TestReport();
     TestUnwritableImages();
+    TestNumericLocale();
     TestAnnotationsFlag();
     return 0;
 }

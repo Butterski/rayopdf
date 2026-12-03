@@ -8,9 +8,11 @@
 #include "layout/metadata.h"
 #include "layout/path_box.h"
 #include "pdf/content_lexer.h"
+#include "pdf/syntax.h"
 #include "pdf/trees.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -19,6 +21,10 @@
 #include <deque>
 #include <limits>
 #include <unordered_set>
+
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
 
 namespace RayoPdf::Layout {
 namespace {
@@ -2169,6 +2175,27 @@ void Interpreter::DrawCheckMark(const PdfRect& rect, bool on) {
     g.mcid = -1;
 }
 
+// The bytes snprintf(buf, 64, "<before>%.3f<after>") gives in the C locale, cut at 63 bytes as
+// that buffer cuts them, whatever locale the process runs in (an embedder may call setlocale).
+std::string Fixed3(std::string_view before, double value, std::string_view after) {
+    char buf[384];  // the longest double at %.3f: 309 integer digits, a sign, a point and 3 more
+#ifdef __APPLE__
+    static const locale_t c = newlocale(LC_ALL_MASK, "C", nullptr);
+    const int written = snprintf_l(buf, sizeof buf, c, "%.3f", value);
+    const std::string_view number(buf, written > 0 ? std::min(static_cast<size_t>(written), sizeof buf - 1) : 0);
+#else
+    const std::string_view number(
+        buf, static_cast<size_t>(std::to_chars(buf, buf + sizeof buf, value, std::chars_format::fixed, 3).ptr - buf));
+#endif
+    std::string out;
+    out.reserve(before.size() + number.size() + after.size());
+    out += before;
+    out += number;
+    out += after;
+    if (out.size() > 63) out.resize(63);
+    return out;
+}
+
 void Interpreter::SynthesizeValue(const PdfRect& rect, std::string_view value, std::string_view da, bool multiline) {
     if (value.empty()) return;
     // The font and size /DA sets ("/Helv 0 Tf 0 g", §12.7.4.3): its last Tf. A size of 0 fits
@@ -2186,7 +2213,8 @@ void Interpreter::SynthesizeValue(const PdfRect& rect, std::string_view value, s
             const std::string_view token = da.substr(start, at - start);
             if (token == "Tf" && tokens[1].size() > 1 && tokens[1][0] == '/') {
                 fontName = tokens[1].substr(1);
-                size = std::strtod(std::string(tokens[2]).c_str(), nullptr);
+                PdfValue number;
+                size = Syntax::ParseNumber(tokens[2], number) ? number.Number() : 0;
             }
             tokens[1] = tokens[2], tokens[2] = token;
         }
@@ -2227,13 +2255,10 @@ void Interpreter::SynthesizeValue(const PdfRect& rect, std::string_view value, s
     }
     const double leading = 1.15 * size;
     const double y = multiline ? h - 2 - 0.8 * size : (h - size) / 2 + 0.2 * size;
-    std::string content;
-    char number[64];
-    std::snprintf(number, sizeof number, "BT 2 %.3f Td ", y);
-    content += number;
-    std::snprintf(number, sizeof number, " Tj 0 %.3f Td <", -leading);
+    std::string content = Fixed3("BT 2 ", y, " Td ");
+    const std::string next = Fixed3(" Tj 0 ", -leading, " Td <");
     for (size_t i = 0; i < lines.size(); ++i) {
-        content += i == 0 ? "<" : number;
+        content += i == 0 ? std::string_view("<") : std::string_view(next);
         content += lines[i];
         content += '>';
     }

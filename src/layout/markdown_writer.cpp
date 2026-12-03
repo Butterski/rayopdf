@@ -15,6 +15,10 @@
 #include <cstring>
 #include <string_view>
 
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
+
 #ifndef RAYOPDF_VERSION
 #define RAYOPDF_VERSION "0.0.0"
 #endif
@@ -2810,13 +2814,15 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
 
 namespace {
 
-// A coordinate as `%.2f` writes it (0 for a value that is not finite: JSON has no NaN). Apple's
-// libc++ has no floating-point std::to_chars before macOS 13.3; its snprintf rounds as correctly.
+// A coordinate as `%.2f` writes it in the C locale (0 for a value that is not finite: JSON has no
+// NaN). Apple's libc++ has no floating-point std::to_chars before macOS 13.3; its snprintf_l
+// rounds as correctly, with the C locale whatever the process's (an embedder may call setlocale).
 void AppendCoordinate(std::string& out, float value) {
     char buf[64];
     const double number = std::isfinite(value) ? static_cast<double>(value) : 0.0;
 #ifdef __APPLE__
-    out.append(buf, static_cast<size_t>(std::snprintf(buf, sizeof buf, "%.2f", number)));
+    static const locale_t c = newlocale(LC_ALL_MASK, "C", nullptr);
+    out.append(buf, static_cast<size_t>(snprintf_l(buf, sizeof buf, c, "%.2f", number)));
 #else
     out.append(buf, std::to_chars(buf, buf + sizeof buf, number, std::chars_format::fixed, 2).ptr);
 #endif

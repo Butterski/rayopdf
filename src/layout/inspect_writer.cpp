@@ -9,6 +9,10 @@
 #include <cmath>
 #include <cstdio>
 
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
+
 #ifndef RAYOPDF_VERSION
 #define RAYOPDF_VERSION "0.0.0"
 #endif
@@ -40,13 +44,15 @@ constexpr const char* kStyle =
     "p.note{color:#a00}\n"
     ".legend span{display:inline-block;margin-right:12px;padding:0 4px;border:1px solid}\n";
 
-// A number as `%.2f` writes it (0 for a value that is not finite; -0 as 0). Apple's libc++ has no
-// floating-point std::to_chars before macOS 13.3; its snprintf rounds as correctly.
+// A number as `%.2f` writes it in the C locale (0 for a value that is not finite; -0 as 0).
+// Apple's libc++ has no floating-point std::to_chars before macOS 13.3; its snprintf_l rounds as
+// correctly, with the C locale whatever the process's (an embedder may call setlocale).
 void AppendNumber(std::string& out, float value) {
     char buf[48];
     const double number = std::isfinite(value) ? static_cast<double>(value) + 0.0 : 0.0;
 #ifdef __APPLE__
-    out.append(buf, static_cast<size_t>(std::snprintf(buf, sizeof buf, "%.2f", number)));
+    static const locale_t c = newlocale(LC_ALL_MASK, "C", nullptr);
+    out.append(buf, static_cast<size_t>(snprintf_l(buf, sizeof buf, c, "%.2f", number)));
 #else
     out.append(buf, std::to_chars(buf, buf + sizeof buf, number, std::chars_format::fixed, 2).ptr);
 #endif
