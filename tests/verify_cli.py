@@ -230,6 +230,23 @@ def check_batch(c: Checker, work: Path, picture: str) -> None:
                 "Upper" in (work / "clash-out" / "a.md").read_text(encoding="utf-8"), repr(report))
 
 
+def check_batch_unreadable(c: Checker, work: Path) -> None:
+    """--batch --recursive skips a subfolder it cannot read, converts the rest, names the folder
+    and exits 3."""
+    source = work / "batch-unreadable"
+    (source / "closed").mkdir(parents=True)
+    (source / "open.pdf").write_bytes(build_pdf(b"BT /F1 12 Tf 72 720 Td (Open text) Tj ET"))
+    (source / "closed" / "inner.pdf").write_bytes(build_pdf(b"BT /F1 12 Tf 72 720 Td (Closed text) Tj ET"))
+    (source / "closed").chmod(0)
+    try:
+        target = work / "batch-unreadable-out"
+        r = c.run("--batch", str(source), str(target), "--recursive")
+        c.check("batch skips an unreadable subfolder", r.returncode == 3 and (target / "open.md").is_file() and
+                b"cannot read the folder" in r.stderr and b"closed" in r.stderr, f"{r.returncode} {r.stderr!r}")
+    finally:
+        (source / "closed").chmod(0o755)
+
+
 def check_serve(c: Checker, work: Path, hello: str, locked: str, picture: str) -> None:
     out = work / "serve-out"
     out.mkdir()
@@ -773,6 +790,8 @@ def main() -> int:
         check_html(c, work, hello)
         check_standard_input(c, work, hello, args.emulator is not None)
         check_batch(c, work, picture)
+        if os.name == "posix" and args.emulator is None and os.geteuid() != 0:
+            check_batch_unreadable(c, work)
         check_serve(c, work, hello, locked, picture)
 
         print(f"{c.count - len(c.failures)}/{c.count} checks passed")

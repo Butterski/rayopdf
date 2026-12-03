@@ -620,9 +620,11 @@ struct BatchJob {
 };
 
 // The PDFs below `folder` as paths relative to it ('/'-separated), sorted by their UTF-8 bytes:
-// with `recursive`, subfolders too, except hidden ones and links to folders. False, with `error`,
-// when a folder cannot be read or the tree is too large.
-bool CollectPdfs(const std::string& folder, bool recursive, std::vector<std::string>& files, std::string& error) {
+// with `recursive`, subfolders too, except hidden ones and links to folders. A subfolder that
+// cannot be read goes into `unreadable` (sorted) and the walk goes on. False, with `error`, when
+// `folder` itself cannot be read or the tree is too large.
+bool CollectPdfs(const std::string& folder, bool recursive, std::vector<std::string>& files,
+                 std::vector<std::string>& unreadable, std::string& error) {
     std::vector<std::pair<std::string, int>> pending{{std::string(), 0}};
     std::vector<File::DirectoryEntry> entries;
     while (!pending.empty()) {
@@ -631,6 +633,10 @@ bool CollectPdfs(const std::string& folder, bool recursive, std::vector<std::str
         pending.pop_back();
         const std::string path = relative.empty() ? folder : Join(folder, relative);
         if (!File::ListDirectory(path, entries)) {
+            if (!relative.empty()) {
+                unreadable.push_back(path);
+                continue;
+            }
             error = "cannot read the folder " + path;
             return false;
         }
@@ -650,6 +656,7 @@ bool CollectPdfs(const std::string& folder, bool recursive, std::vector<std::str
         }
     }
     std::sort(files.begin(), files.end());
+    std::sort(unreadable.begin(), unreadable.end());
     return true;
 }
 
@@ -703,8 +710,9 @@ int RunBatch(const std::string& inputFolder, const std::string& outputFolder, co
         return kExitUnwritable;
     }
     std::vector<std::string> files;
+    std::vector<std::string> unreadable;
     std::string error;
-    if (!CollectPdfs(inputFolder, batch.recursive, files, error)) {
+    if (!CollectPdfs(inputFolder, batch.recursive, files, unreadable, error)) {
         PrintError(error);
         return kExitUnreadable;
     }
@@ -775,13 +783,14 @@ int RunBatch(const std::string& inputFolder, const std::string& outputFolder, co
         last = job.record.code;
         PrintError(job.record.error);
     }
+    for (const std::string& folder : unreadable) PrintError("cannot read the folder " + folder);
     if (!reported) PrintError("cannot write the report file " + batch.reportPath);
     if (failures != 0) {
         PrintError("the batch failed for " + std::to_string(failures) + " of " + std::to_string(jobs.size()) +
                    " file(s)");
         return last;
     }
-    return reported ? kExitOk : kExitUnwritable;
+    return !reported ? kExitUnwritable : unreadable.empty() ? kExitOk : kExitUnreadable;
 }
 
 // One serve request into `record`: the session's flags with the request's `args` over them. `ocr`
