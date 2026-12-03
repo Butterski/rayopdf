@@ -1091,18 +1091,25 @@ StructureUse TaggedLayout::Prepare(std::vector<PageData>& pages, const Structure
         std::sort(units.begin(), units.end(), [](const Unit& a, const Unit& b) {
             return a.owner != b.owner ? a.owner < b.owner : a.key < b.key;
         });
+        uint64_t pagePairs = 0, pageViolations = 0;
         for (size_t i = 0; i < units.size(); ++i) {
             const Unit& a = units[i];
             for (size_t j = i + 1; j < units.size(); ++j) {
                 const Unit& b = units[j];
                 const float overlap = Fmin(a.box[2], b.box[2]) - Fmax(a.box[0], b.box[0]);
                 if (!(overlap > 1.0f)) continue;
-                pairs++;
+                pagePairs++;
                 // b comes later in the tree but sits wholly above a.
                 const float tolerance = 0.25f * Fmin(a.box[3] - a.box[1], b.box[3] - b.box[1]);
-                if (b.box[1] >= a.box[3] - tolerance) violations++;
+                if (b.box[1] >= a.box[3] - tolerance) pageViolations++;
             }
         }
+        // A page with pairs enough is judged on its own: a tree right on most pages can still
+        // scramble one.
+        if (pagePairs >= kMinOrderPairs &&
+            static_cast<double>(pageViolations) > kMaxOrderViolations * static_cast<double>(pagePairs))
+            return StructureUse::Order;
+        pairs += pagePairs, violations += pageViolations;
     }
     if (pairs > 0 && static_cast<double>(violations) > kMaxOrderViolations * static_cast<double>(pairs))
         return StructureUse::Order;

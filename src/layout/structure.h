@@ -14,8 +14,9 @@
 //   1. at least 95 % of the visible glyphs that are no artifacts belong to an element;
 //   2. it says more than "paragraph": headings, list items, table cells, code, quotes, notes,
 //      figures with their images or inline emphasis hold content (not only P, Span and Div);
-//   3. on each page, the tree's order of the text breaks Breuel's rule 1 (of two pieces of text
-//      that overlap horizontally, the upper one comes first) for at most 5 % of such pairs;
+//   3. on each page of at least kMinOrderPairs such pairs, and over all pages together, the tree's
+//      order of the text breaks Breuel's rule 1 (of two pieces of text that overlap horizontally,
+//      the upper one comes first) for at most 5 % of such pairs;
 //   4. the RoleMap has no cycle (found while reading).
 // A tree that fails, and a file without one, take the geometry path unchanged; so does a tree over
 // a page that stopped at a safety limit (PageData::limitHit: Broken).
@@ -65,6 +66,7 @@ constexpr uint32_t kMaxStructureText = 1u << 24;     // bytes of /Alt and /Actua
 // The checks (algorithms §6.10).
 constexpr float kMinStructureCoverage = 0.95f;   // check 1
 constexpr float kMaxOrderViolations = 0.05f;     // check 3
+constexpr uint32_t kMinOrderPairs = 20;          // pairs a page needs for check 3 on its own
 constexpr uint32_t kMaxOrderUnits = 512;         // pieces of text per page compared pairwise in check 3
 
 // The role of an element, after the RoleMap.

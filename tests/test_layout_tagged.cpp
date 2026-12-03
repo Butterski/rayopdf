@@ -244,6 +244,28 @@ void Checks() {
         Run(t.Build({c}), report);
         RAYOPDF_CHECK(report.structure == StructureUse::Order, 918);
     }
+    {
+        // Page 1 in order, page 2's eight lines bottom to top: pooled, 28 bad pairs of about 850
+        // pass; page 2 alone fails.
+        TaggedBuilder t(2);
+        const int doc = t.Element(0, "Document");
+        const int h = t.Element(doc, "H1");
+        t.Mcid(h, 0, 0);
+        std::string first = MarkedText("H1", 0, 72, 770, 18, "In order");
+        for (int i = 0; i < 40; ++i) {
+            const int p = t.Element(doc, "P");
+            t.Mcid(p, 0, i + 1);
+            first += MarkedText("P", i + 1, 72, 740 - 15 * i, 12, "Paragraph line " + std::to_string(i));
+        }
+        std::string second;
+        for (int i = 0; i < 8; ++i) {
+            const int p = t.Element(doc, "P");
+            t.Mcid(p, 1, i);
+            second += MarkedText("P", i, 72, 300 + 30 * i, 12, "Upward line " + std::to_string(i));
+        }
+        Run(t.Build({first, second}), report);
+        RAYOPDF_CHECK(report.structure == StructureUse::Order, 940);
+    }
 }
 
 // The RoleMap: custom types map to standard ones; a cycle rejects the tree.
