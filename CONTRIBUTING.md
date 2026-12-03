@@ -120,7 +120,8 @@ python3 tools/bench.py tools --bin NEW --doc NAME=DOC.pdf               # agains
   candidate interleaved, with the line `bench.py` prints first: machine, CPU, date.
 - One step is one commit with its numbers. An attempt that lost goes into performance.md's
   "Tried and rejected" with its numbers, so that it is not tried again blindly.
-- `src/hot.ld` is generated (`tools/hot_sections.py`); regenerate it after hot code moved.
+- `src/hot.ld` and `src/hot_data.ld` are generated (`tools/hot_sections.py`); regenerate them after
+  hot code or data moved.
 
 ## Generated tables
 

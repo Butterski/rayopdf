@@ -1978,7 +1978,7 @@ python3 tools/bench.py tools --bin NEW --doc odl183=$O/01030000000183.pdf --doc 
 python3 tools/dev.py build --config wasm --dir wasm-new   # then copy build/wasm-new away: WASMDIR
 python3 tools/bench.py wasm --module new=WASMDIR --dir $O --opt=--images=none --native NEW
 python3 tools/dev.py --image rayopdf-perf:1 run --mount benchmark-output:/src/benchmark-output:ro -- \
-    python3 tools/hot_sections.py --build-dir build/release --build-dir build/static   # src/hot.ld
+    python3 tools/hot_sections.py --build-dir build/release --build-dir build/static --jobs 3   # src/hot*.ld
 ```
 
 - **Binaries:** compare files kept outside `build/` (the base is the binary of the commit
