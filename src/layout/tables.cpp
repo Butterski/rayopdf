@@ -160,9 +160,13 @@ bool Overlaps(const Grid& g, float x0, float y0, float x1, float y1) {
 
 // Joins parallel edges within kSnap and collinear pieces within kJoin; drops short ones. The first
 // sort needs no tie rule: clusters and their longest piece's position follow from the positions
-// alone, and each cluster is then sorted in one order (EdgeAlong).
-void MergeEdges(std::vector<Edge>& edges) {
+// alone, and each cluster is then sorted in one order (EdgeAlong). `drawn`, when given, gets the
+// edges drawn (not a filled area's side) after that sort, by position.
+void MergeEdges(std::vector<Edge>& edges, std::vector<Edge>* drawn = nullptr) {
     std::sort(edges.begin(), edges.end(), [](const Edge& p, const Edge& q) { return p.pos < q.pos; });
+    if (drawn)
+        for (const Edge& e : edges)
+            if (!e.area) drawn->push_back(e);
     std::vector<Edge> out;
     size_t i = 0;
     while (i < edges.size()) {
@@ -204,16 +208,38 @@ RAYOPDF_HOT_INLINE Ruling ToFrame(const Ruling& r, uint8_t dir) {
     }
 }
 
-// The rulings of the page as horizontal and vertical edges in the frame of direction `dir`.
-void CollectEdges(const PageData& page, uint8_t dir, std::vector<Edge>& h, std::vector<Edge>& v) {
+// Edges sorted by position put in EdgeAt's order: those of one position sorted.
+void SortTies(std::vector<Edge>& edges) {
+    for (size_t i = 0; i < edges.size();) {
+        size_t j = i + 1;
+        while (j < edges.size() && edges[j].pos == edges[i].pos) ++j;
+        if (j - i > 1)
+            std::sort(edges.begin() + static_cast<std::ptrdiff_t>(i), edges.begin() + static_cast<std::ptrdiff_t>(j), EdgeAt());
+        i = j;
+    }
+}
+
+// The rulings of the page as horizontal and vertical edges in the frame of direction `dir`, and in
+// `pieces` the horizontal pieces as drawn (before MergeEdges joins them; RuleStacks) by position:
+// h's, and those of an infinite length, which h leaves out.
+void CollectEdges(const PageData& page, uint8_t dir, std::vector<Edge>& h, std::vector<Edge>& v,
+                  std::vector<Edge>& pieces) {
     h.clear();
     v.clear();
+    pieces.clear();
     const float pageArea = page.width * page.height;
     std::vector<Ruling> areas;
+    bool infinite = false;  // a piece of an infinite length is in `pieces`
     for (const Ruling& upright : page.rulings) {
         const Ruling r = ToFrame(upright, dir);
         const float w = r.x1 - r.x0, t = r.y1 - r.y0;
-        if (!(w >= 0) || !(t >= 0) || !std::isfinite(w) || !std::isfinite(t)) continue;
+        if (!(w >= 0) || !(t >= 0) || !std::isfinite(w) || !std::isfinite(t)) {
+            if (w == INFINITY && t >= 0 && t <= kMaxThick) {
+                pieces.push_back(Edge{(r.y0 + r.y1) / 2, r.x0, r.x1, -1});
+                infinite = true;
+            }
+            continue;
+        }
         if (t <= kMaxThick && w >= kMinEdge && w > t) {
             h.push_back(Edge{(r.y0 + r.y1) / 2, r.x0, r.x1, -1});
         } else if (w <= kMaxThick && t >= kMinEdge && t > w) {
@@ -259,7 +285,10 @@ void CollectEdges(const PageData& page, uint8_t dir, std::vector<Edge>& h, std::
         v.push_back(Edge{r->x0, r->y0, r->y1, -1, true});
         v.push_back(Edge{r->x1, r->y0, r->y1, -1, true});
     }
-    MergeEdges(h);
+    // h's drawn pieces come back by position; pieces of an infinite length, which came first, are
+    // sorted in with them.
+    MergeEdges(h, &pieces);
+    if (infinite) std::sort(pieces.begin(), pieces.end(), EdgeAt());
     MergeEdges(v);
 }
 
@@ -627,7 +656,7 @@ struct MiddleCell {
 struct TableScratch {
     std::vector<TWord> words, ordered;
     std::vector<WordKey> keys;
-    std::vector<Edge> h, v, rules;
+    std::vector<Edge> h, v, rules, pieces;
     std::vector<Grid> grids;
     std::vector<uint8_t> wordUsed;
     std::vector<uint32_t> events;
@@ -672,6 +701,7 @@ public:
         : page_(page), continuation_(continuation), dir_(dir), scratch_(PerThread<TableScratch>()),
           words_(std::move(scratch_.words)),
           h_(std::move(scratch_.h)), v_(std::move(scratch_.v)), rules_(std::move(scratch_.rules)),
+          pieces_(std::move(scratch_.pieces)),
           grids_(std::move(scratch_.grids)), wordUsed_(std::move(scratch_.wordUsed)),
           events_(std::move(scratch_.events)), bins_(std::move(scratch_.bins)),
           pageRows_(std::move(scratch_.pageRows)), pageRowWords_(std::move(scratch_.pageRowWords)) {}
@@ -680,6 +710,7 @@ public:
         scratch_.h = std::move(h_);
         scratch_.v = std::move(v_);
         scratch_.rules = std::move(rules_);
+        scratch_.pieces = std::move(pieces_);
         scratch_.grids = std::move(grids_);
         scratch_.wordUsed = std::move(wordUsed_);
         scratch_.events = std::move(events_);
@@ -765,6 +796,7 @@ private:
     std::vector<TWord> words_;  // by baseline descending, then x
     std::vector<Edge> h_, v_;
     std::vector<Edge> rules_;     // horizontal edges left for partially ruled tables
+    std::vector<Edge> pieces_;    // the horizontal pieces as drawn (CollectEdges), for RuleStacks
     std::vector<Grid> grids_;
     std::vector<uint8_t> wordUsed_;  // inside an accepted grid
     std::vector<uint32_t> events_;   // Columns: bin events, 2 * bin + 1 an ink start, 2 * bin an ink end
@@ -3823,13 +3855,16 @@ void Detector::RuleStacks() {
     std::vector<uint8_t> ruled;      // per row of the run: a rule of the run lies between it and the row above
     std::vector<Edge> partial;       // rules among a table's header lines narrower than it
     std::vector<uint8_t> sections;   // per row of the run: label rows, and lines tried as section labels
-    // The stacks' horizontal rule pieces as drawn (before MergeEdges joins them), by height, read
-    // for the first stack of two rules or more; per stack, where each rule's pieces meet (by rule,
-    // then x), and the joints of the rules in use: where every one of them has pieces meeting,
-    // ascending. A stack of one rule has no joints (jointsOf takes two rules at least), so its
-    // meetings are not looked for.
-    std::vector<Edge> pieces, line;
-    bool piecesRead = false;
+    // The stacks' horizontal rule pieces as drawn (before MergeEdges joins them), by position
+    // (CollectEdges'; none on a page of more than 8 kMaxTableEdges rulings), those of one position
+    // put in EdgeAt's order once a rule's look-up takes its first 256; per stack, where each rule's
+    // pieces meet (by rule, then x), and the joints of the rules in use: where every one of them has
+    // pieces meeting, ascending. A stack of one rule has no joints (jointsOf takes two rules at
+    // least), so its meetings are not looked for.
+    std::vector<Edge> none;
+    std::vector<Edge>& pieces = page_.rulings.size() <= 8 * size_t(kMaxTableEdges) ? pieces_ : none;
+    bool tiesSorted = false;
+    std::vector<Edge> line;
     struct Meeting {
         float x;
         uint32_t rule;
@@ -3841,25 +3876,24 @@ void Detector::RuleStacks() {
         const float xa = s.a - 2, xb = s.b + 2;
         joints.clear();
         const bool several = s.ys.size() >= 2;
-        if (several && !piecesRead) {
-            piecesRead = true;
-            if (page_.rulings.size() <= 8 * size_t(kMaxTableEdges)) {
-                pieces.reserve(page_.rulings.size());
-                for (const Ruling& upright : page_.rulings) {
-                    const Ruling r = ToFrame(upright, dir_);
-                    const float w = r.x1 - r.x0, t = r.y1 - r.y0;
-                    if (t >= 0 && t <= kMaxThick && w >= kMinEdge && w > t) pieces.push_back(Edge{(r.y0 + r.y1) / 2, r.x0, r.x1});
-                }
-                std::sort(pieces.begin(), pieces.end(), EdgeAt());
-            }
-        }
         meetings.clear();
         for (uint32_t k = 0; several && k < s.ys.size() && pieces.size() >= 2; ++k) {
             // The rule's pieces by x: a piece's end and the next one's start within a point meet.
-            line.clear();
-            auto it = std::lower_bound(pieces.begin(), pieces.end(), s.ys[k] - kSnap, [](const Edge& p, float y) { return p.pos < y; });
-            for (; it != pieces.end() && it->pos <= s.ys[k] + kSnap && line.size() < 256; ++it)
-                if (it->a >= xa - kSnap && it->b <= xb + kSnap) line.push_back(*it);
+            // The first 256 of the rule's pieces in EdgeAt's order: in the order of positions alone
+            // when fewer are found, which takes all of them.
+            const auto look = [&] {
+                line.clear();
+                auto it = std::lower_bound(pieces.begin(), pieces.end(), s.ys[k] - kSnap,
+                                           [](const Edge& p, float y) { return p.pos < y; });
+                for (; it != pieces.end() && it->pos <= s.ys[k] + kSnap && line.size() < 256; ++it)
+                    if (it->a >= xa - kSnap && it->b <= xb + kSnap) line.push_back(*it);
+            };
+            look();
+            if (line.size() >= 256 && !tiesSorted) {
+                SortTies(pieces);
+                tiesSorted = true;
+                look();
+            }
             std::sort(line.begin(), line.end(), EdgeAlong());
             for (size_t m = 1; m < line.size() && meetings.size() < 256; ++m)
                 if (std::fabs(line[m].a - line[m - 1].b) <= 1.0f) meetings.push_back(Meeting{(line[m - 1].b + line[m].a) / 2, k});
@@ -5289,7 +5323,7 @@ int Detector::Run() {
         if (dir_ == 0) continuation_.valid = false;
         return 0;
     }
-    CollectEdges(page_, dir_, h_, v_);
+    CollectEdges(page_, dir_, h_, v_, pieces_);
     BoxGrids();
     Lattices();
     RuleStacks();
