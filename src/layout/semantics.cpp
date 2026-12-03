@@ -2522,6 +2522,7 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         bool bold = false;
         float size = 0;     // the size of most of its characters
         uint32_t chars = 0;
+        bool ocr = false;   // its first line was read by the OCR add-on (kGlyphOcr)
     };
     std::vector<Classified> kinds(raws.size());
     std::string text, line;
@@ -2724,6 +2725,11 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
         k.chars = chars;
         k.size = size;
         k.bold = b.bold;
+        {
+            const PageData& page = pages[first.page];
+            const Line& l = page.lines[first.line];
+            k.ocr = l.count > 0 && (page.glyphs[page.lineGlyphs[l.first]].flags & kGlyphOcr) != 0;
+        }
         if (b.take != 0) {
             k.kind = BlockKind::Heading;
             k.boldHeading = true;
@@ -3471,10 +3477,19 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
     // heading-tree TEDS, but also Word 2013-2021's default Heading 2 and 3, 13 and 12 pt, which
     // take one level). More distinct sizes than the clustering takes keep the half-point size keys.
     std::vector<int> rankKey(raws.size(), -1);
+    bool typesetHeadings = false;  // some heading ranked by size was not read by OCR
     {
+        // OCR's sizes are estimates: where the document has typeset headings, an OCR'd heading
+        // takes the rank of the nearest typeset size and leaves the clustering and ranks alone.
+        // With OCR'd headings only, they rank as any.
+        const auto ranked = [](const Classified& k) {
+            return k.kind == BlockKind::Heading && k.styleKey >= 0 && k.level == 0;
+        };
+        for (const Classified& k : kinds) typesetHeadings = typesetHeadings || (ranked(k) && !k.ocr);
+        const bool typeset = typesetHeadings;
         std::vector<std::pair<float, uint32_t>> sizes;  // the distinct sizes ranked, with their characters
         for (const Classified& k : kinds)
-            if (k.kind == BlockKind::Heading && k.styleKey >= 0 && k.level == 0) sizes.emplace_back(k.size, k.chars);
+            if (ranked(k) && !(typeset && k.ocr)) sizes.emplace_back(k.size, k.chars);
         std::sort(sizes.begin(), sizes.end());
         size_t distinct = 0;
         for (size_t i = 0; i < sizes.size(); ++i) {
@@ -3497,16 +3512,38 @@ void BuildBlocks(const std::vector<PageData>& pages, const std::vector<OutlineEn
             const Classified& k = kinds[r];
             if (k.kind != BlockKind::Heading || k.styleKey < 0) continue;
             rankKey[r] = k.styleKey;
-            if (clusters == 0 || k.level != 0) continue;
+            if (clusters == 0 || k.level != 0 || (typeset && k.ocr)) continue;
             const size_t at = static_cast<size_t>(
                 std::lower_bound(sizes.begin(), sizes.end(), std::make_pair(k.size, uint32_t(0))) - sizes.begin());
             if (at < sizes.size() && sizes[at].first == k.size) rankKey[r] = cluster[at] * 2 + (k.bold ? 1 : 0);
+        }
+        if (typeset && !sizes.empty()) {
+            // keyOf[j]: the rank key of the first typeset heading of distinct size j.
+            std::vector<int> keyOf(sizes.size(), -1);
+            for (size_t r = 0; r < raws.size(); ++r) {
+                const Classified& k = kinds[r];
+                if (!ranked(k) || k.ocr) continue;
+                const size_t at = static_cast<size_t>(
+                    std::lower_bound(sizes.begin(), sizes.end(), std::make_pair(k.size, uint32_t(0))) - sizes.begin());
+                if (at < sizes.size() && sizes[at].first == k.size && keyOf[at] < 0) keyOf[at] = rankKey[r];
+            }
+            for (size_t r = 0; r < raws.size(); ++r) {
+                const Classified& k = kinds[r];
+                if (!ranked(k) || !k.ocr || !(k.size > 0)) continue;
+                size_t at = static_cast<size_t>(
+                    std::lower_bound(sizes.begin(), sizes.end(), std::make_pair(k.size, uint32_t(0))) - sizes.begin());
+                if (at == sizes.size() ||
+                    (at > 0 && std::fabs(std::log(k.size / sizes[at - 1].first)) <= std::fabs(std::log(sizes[at].first / k.size))))
+                    at = at > 0 ? at - 1 : 0;
+                if (keyOf[at] >= 0) rankKey[r] = keyOf[at];
+            }
         }
     }
     std::vector<int> styleKeys;
     for (size_t r = 0; r < raws.size(); ++r) {
         const Classified& k = kinds[r];
-        if (k.kind == BlockKind::Heading && k.styleKey >= 0 && k.level == 0) styleKeys.push_back(rankKey[r]);
+        if (k.kind == BlockKind::Heading && k.styleKey >= 0 && k.level == 0 && !(k.ocr && typesetHeadings))
+            styleKeys.push_back(rankKey[r]);
     }
     std::sort(styleKeys.begin(), styleKeys.end(), std::greater<int>());
     styleKeys.erase(std::unique(styleKeys.begin(), styleKeys.end()), styleKeys.end());

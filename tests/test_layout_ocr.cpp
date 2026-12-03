@@ -919,6 +919,30 @@ double SecondsSince(Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
 }
 
+// OCR's estimated sizes do not re-rank a document's typeset headings: a scanned cover's title,
+// estimated far larger, takes the rank of the nearest typeset heading size.
+void TestOcrHeadingRanks() {
+    std::vector<PageData> pages(2, NewPage());
+    pages[1].number = 2;
+    AddText(pages[0], "Annual Report", 72, 720, 24);
+    AddText(pages[0], "Section One", 72, 680, 16);
+    for (int i = 0; i < 6; ++i) AddText(pages[0], kScanBody[i], 72, 650 - 14.0f * i, 10);
+    OcrCanvas canvas;
+    RAYOPDF_CHECK(StartCanvas(0, 0, 612, 792, 2.0f, canvas), 1406);
+    P::Response response;
+    ScanLine(canvas, response, 144, 200, 40, 32, "Scanned Cover Title");
+    for (int i = 0; i < 6; ++i) ScanLine(canvas, response, 144, 300 + 30 * i, 10, 8, kScanBody[i]);
+    AddOcrGlyphs(canvas, response, pages[1]);
+    std::string md;
+    ConvertReport report;
+    std::vector<PageTextQuality> quality(2);
+    ConvertPages(pages, quality, {}, false, md, report);
+    Show("ocr heading ranks", md);
+    RAYOPDF_CHECK(Contains(md, "# Annual Report\n") && !Contains(md, "## Annual Report") && Contains(md, "## Section One\n") &&
+                      !Contains(md, "### Section One"),
+                  1406);
+}
+
 // A page request of `raster` (`w` x `h`).
 OcrStatus Ask(OcrSession& session, const std::string& raster, uint32_t w, uint32_t h, P::Response& response) {
     P::Request request;
@@ -1362,6 +1386,7 @@ int main() {
     TestCanvasPaintOrder();
     TestOcrGlyphs();
     TestOcrTypography();
+    TestOcrHeadingRanks();
     TestDiscovery();
     TestClient();
     TestConvertWithoutAddon();
