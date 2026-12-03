@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 
 namespace RayoPdf::Layout {
 
@@ -126,6 +128,23 @@ void MeasurePage(const PageData& page, uint64_t glyphs, uint64_t unreliable, Pag
     // Counted glyphs in the low 32 bits of `tally`, the invisible ones among them in the high: one
     // addition a glyph (the invisible flag shifted up to bit 32).
     static_assert(kGlyphInvisible == 1u << 3, "the shift moves kGlyphInvisible to bit 32");
+    // The common glyphs, those of one ASCII byte of text and the skipped ones, run in a loop of
+    // their own that keeps few values in registers. One 8-byte load of `text`, `textLength` and
+    // `flags`, which follow each other in that order, tells a glyph of one byte of text and none of
+    // the four flags skipped (kFastMask): the text's offset in the low 32 bits of the word, its
+    // length in the next 16, its flags in the high 16 (every target is little-endian). Any other
+    // glyph, and one whose size or text fails a test, leaves that loop for the general step, which
+    // tests it from the start.
+    static_assert(offsetof(Glyph, textLength) == offsetof(Glyph, text) + 4 &&
+                      offsetof(Glyph, flags) == offsetof(Glyph, text) + 6 && sizeof(Glyph::text) == 4 &&
+                      sizeof(Glyph::textLength) == 2 && sizeof(Glyph::flags) == 2,
+                  "text, textLength and flags make one 8-byte word");
+#ifdef __BYTE_ORDER__
+    static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "the word's fields lie low to high");
+#endif
+    constexpr uint16_t kSkipped = kGlyphSpace | kGlyphDropped | kGlyphClipped | kGlyphImage;
+    constexpr uint64_t kFastMask = (uint64_t(kSkipped) << 48) | (uint64_t(0xFFFF) << 32);
+    constexpr uint64_t kFastWord = uint64_t(1) << 32;  // one byte of text, none of the four flags
     uint64_t tally = 0;
     uint32_t others = 0, junk = 0, accented = 0, wordLetters = 0, wordVowels = 0;
     uint64_t letters = 0, wordStart = 0;
@@ -143,70 +162,100 @@ void MeasurePage(const PageData& page, uint64_t glyphs, uint64_t unreliable, Pag
     const uint32_t count = static_cast<uint32_t>(page.glyphs.size());
     const bool drawn = page.annotationEnd > page.annotationFirst && page.annotationEnd <= count;
     const uint32_t skipFrom = drawn ? page.annotationFirst : count, skipTo = drawn ? page.annotationEnd : count;
-    for (int part = 0; part < 2; ++part)
-    for (const Glyph *gp = all + (part ? skipTo : 0), *const gend = all + (part ? count : skipFrom); gp != gend; ++gp) {
-        const Glyph& g = *gp;
-        const uint16_t flags = g.flags;
-        // Spaces end a word; they, dropped, clipped and image glyphs are not counted (one test for
-        // all four).
-        if (flags & (kGlyphSpace | kGlyphDropped | kGlyphClipped | kGlyphImage)) {
-            if (flags & kGlyphSpace) endWord();
-            continue;
-        }
-        if (!(g.size >= 1.0f)) continue;
-        const size_t start = g.text, length = g.textLength;
-        if (length == 1) {
-            // Most glyphs: one character, most of them ASCII.
-            if (start >= textSize) continue;
-            tally += 1 + (uint64_t(flags & kGlyphInvisible) << 29);
-            const unsigned char c = base[start];
-            const uint64_t letter = kAsciiLetters.of[c];
-            if (letter != 0) {
-                letters += letter;
+    for (int part = 0; part < 2; ++part) {
+        for (const Glyph *gp = all + (part ? skipTo : 0), *const gend = all + (part ? count : skipFrom); gp != gend;
+             ++gp) {
+            for (;;) {
+                uint64_t w;
+                std::memcpy(&w, &gp->text, sizeof w);
+                if ((w & kFastMask) == kFastWord) {
+                    if (!(gp->size >= 1.0f)) break;
+                    const uint32_t start = static_cast<uint32_t>(w);
+                    if (start >= textSize) break;
+                    const unsigned char c = base[start];
+                    const uint64_t letter = kAsciiLetters.of[c];
+                    if (letter != 0) {
+                        tally += 1 + ((w >> 19) & (uint64_t(1) << 32));  // kGlyphInvisible, bit 51, to bit 32
+                        letters += letter;
+                    } else {
+                        if (c >= 0x80) break;
+                        tally += 1 + ((w >> 19) & (uint64_t(1) << 32));
+                        const uint8_t k = kAscii.of[c];
+                        if (!(k & kAsciiSpace)) others++;
+                        junk += (k & kAsciiJunk) ? 1 : 0;
+                        endWord();
+                    }
+                } else {
+                    // Spaces end a word; they, dropped, clipped and image glyphs are not counted.
+                    const uint16_t flags = static_cast<uint16_t>(w >> 48);
+                    if (!(flags & kSkipped)) break;
+                    if (flags & kGlyphSpace) endWord();
+                }
+                if (++gp == gend) goto partDone;
+            }
+            // The general step, for any glyph.
+            const Glyph& g = *gp;
+            const uint16_t flags = g.flags;
+            if (flags & kSkipped) {
+                if (flags & kGlyphSpace) endWord();
                 continue;
             }
-            if (c < 0x80) {
-                const uint8_t k = kAscii.of[c];
-                if (!(k & kAsciiSpace)) others++;
-                junk += (k & kAsciiJunk) ? 1 : 0;
-                endWord();
-                continue;
-            }
-        } else {
-            if (length == 0 || start + length > textSize) continue;
-            tally += 1 + (uint64_t(flags & kGlyphInvisible) << 29);
-        }
-        const unsigned char* p = base + start;
-        const unsigned char* const end = p + length;
-        while (p < end) {
-            if (*p < 0x80) {  // most text: one table look-up
-                const uint64_t letter = kAsciiLetters.of[*p];
-                const uint8_t k = kAscii.of[*p++];
+            if (!(g.size >= 1.0f)) continue;
+            const size_t start = g.text, length = g.textLength;
+            if (length == 1) {
+                // One character, most of them ASCII.
+                if (start >= textSize) continue;
+                tally += 1 + (uint64_t(flags & kGlyphInvisible) << 29);
+                const unsigned char c = base[start];
+                const uint64_t letter = kAsciiLetters.of[c];
                 if (letter != 0) {
                     letters += letter;
                     continue;
                 }
-                if (!(k & kAsciiSpace)) others++;
-                junk += (k & kAsciiJunk) ? 1 : 0;
-                endWord();
-                continue;
+                if (c < 0x80) {
+                    const uint8_t k = kAscii.of[c];
+                    if (!(k & kAsciiSpace)) others++;
+                    junk += (k & kAsciiJunk) ? 1 : 0;
+                    endWord();
+                    continue;
+                }
+            } else {
+                if (length == 0 || start + length > textSize) continue;
+                tally += 1 + (uint64_t(flags & kGlyphInvisible) << 29);
             }
-            size_t at = size_t(p - base);
-            const uint32_t cp = NextCodePoint(std::string_view(page.text.data(), size_t(end - base)), at);
-            p = base + at;
-            if (Space(cp)) {
-                endWord();
-                continue;
+            const unsigned char* p = base + start;
+            const unsigned char* const end = p + length;
+            while (p < end) {
+                if (*p < 0x80) {  // most text: one table look-up
+                    const uint64_t letter = kAsciiLetters.of[*p];
+                    const uint8_t k = kAscii.of[*p++];
+                    if (letter != 0) {
+                        letters += letter;
+                        continue;
+                    }
+                    if (!(k & kAsciiSpace)) others++;
+                    junk += (k & kAsciiJunk) ? 1 : 0;
+                    endWord();
+                    continue;
+                }
+                size_t at = size_t(p - base);
+                const uint32_t cp = NextCodePoint(std::string_view(page.text.data(), size_t(end - base)), at);
+                p = base + at;
+                if (Space(cp)) {
+                    endWord();
+                    continue;
+                }
+                if (Text::Repair::IsJunk(cp)) junk++;
+                if (!LatinLetter(cp)) {
+                    others++;
+                    endWord();
+                    continue;
+                }
+                if (cp >= 0xC0) accented++;
+                letters += Vowel(cp) ? kLetter | kVowel : kLetter;
             }
-            if (Text::Repair::IsJunk(cp)) junk++;
-            if (!LatinLetter(cp)) {
-                others++;
-                endWord();
-                continue;
-            }
-            if (cp >= 0xC0) accented++;
-            letters += Vowel(cp) ? kLetter | kVowel : kLetter;
         }
+    partDone:;
     }
     endWord();
     const uint32_t latin = static_cast<uint32_t>(letters);

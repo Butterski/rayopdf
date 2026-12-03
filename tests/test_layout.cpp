@@ -14,10 +14,14 @@
 #include "layout/lines.h"
 #include "layout/math.h"
 #include "layout/metadata.h"
+#include "layout/ocr_route.h"
 #include "layout/page.h"
 #include "layout/path_box.h"
 #include "layout/pipeline.h"
+#include "layout/reading_order.h"
+#include "text/repair.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -25,6 +29,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace RayoPdf;
@@ -2505,6 +2510,309 @@ void TestPdfSpacingAccents() {
     RAYOPDF_CHECK(Contains(md, "Hern\xC3\xA1ndez and Santamar\xC3\xAD" "a avan\xC3\xA7o."), 1931);
 }
 
+// MeasurePage (layout/ocr_route.cpp) as it was before its one-load test of the common glyph, copied
+// with the helpers it used: the reference the function is compared with.
+namespace before {
+
+constexpr float kJunkShare = 0.03f;
+constexpr uint32_t kAccentedMinLetters = 50;
+constexpr float kAccentedShare = 0.5f;
+constexpr uint32_t kVowelMinLetters = 200;
+constexpr float kVowelShareMax = 0.25f;
+constexpr uint32_t kWordMin = 3, kWordMax = 20;
+constexpr uint64_t kUnreliableMinGlyphs = 20;
+constexpr float kGlyphShapeMin = 2.0f, kGlyphShapeMax = 40.0f;
+
+bool LatinLetter(uint32_t cp) {
+    return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') ||
+           (cp >= 0xC0 && cp <= 0x24F && cp != 0xD7 && cp != 0xF7);
+}
+
+bool Vowel(uint32_t cp) {
+    if (cp < 0x80) {
+        const uint32_t c = cp | 0x20;
+        return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y';
+    }
+    if (cp >= 0xE0) cp -= 0x20;
+    return (cp >= 0xC0 && cp <= 0xC5) || (cp >= 0xC8 && cp <= 0xCF) || (cp >= 0xD2 && cp <= 0xD6) ||
+           (cp >= 0xD8 && cp <= 0xDD) || cp == 0xDF;
+}
+
+uint32_t NextCodePoint(std::string_view text, size_t& at) {
+    const unsigned char b = static_cast<unsigned char>(text[at++]);
+    if (b < 0x80) return b;
+    int extra = b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : b >= 0xC0 ? 1 : -1;
+    if (extra < 0) return 0xFFFD;
+    uint32_t cp = b & (0x3F >> extra);
+    for (; extra > 0; --extra) {
+        if (at >= text.size() || (static_cast<unsigned char>(text[at]) & 0xC0) != 0x80) return 0xFFFD;
+        cp = (cp << 6) | (static_cast<unsigned char>(text[at++]) & 0x3F);
+    }
+    return cp;
+}
+
+bool Space(uint32_t cp) {
+    return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0xA0 || cp == 0x3000 ||
+           (cp >= 0x2000 && cp <= 0x200A);
+}
+
+float Area(const ImageBox& image) {
+    return std::max(0.0f, image.x1 - image.x0) * std::max(0.0f, image.y1 - image.y0);
+}
+
+enum : uint8_t { kAsciiSpace = 1, kAsciiJunk = 2, kAsciiLetter = 4, kAsciiVowel = 8 };
+struct AsciiClasses {
+    uint8_t of[128];
+    constexpr AsciiClasses() : of() {
+        for (int c = 0; c < 128; ++c) {
+            uint8_t k = 0;
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') k |= kAsciiSpace;
+            if ((c < 0x20 && c != '\t' && c != '\n' && c != '\f') || c == 0x7F) k |= kAsciiJunk;
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) k |= kAsciiLetter;
+            const int lower = c | 0x20;
+            if ((k & kAsciiLetter) &&
+                (lower == 'a' || lower == 'e' || lower == 'i' || lower == 'o' || lower == 'u' || lower == 'y'))
+                k |= kAsciiVowel;
+            of[c] = k;
+        }
+    }
+};
+constexpr AsciiClasses kAscii;
+
+constexpr uint64_t kLetter = 1, kVowel = uint64_t(1) << 32;
+struct AsciiLetters {
+    uint64_t of[256];
+    constexpr AsciiLetters() : of() {
+        for (int c = 0; c < 128; ++c)
+            of[c] = (kAscii.of[c] & kAsciiLetter) ? kLetter | ((kAscii.of[c] & kAsciiVowel) ? kVowel : 0) : 0;
+    }
+};
+constexpr AsciiLetters kAsciiLetters;
+
+void MeasurePage(const PageData& page, uint64_t glyphs, uint64_t unreliable, PageSignals& signals) {
+    signals = PageSignals();
+    uint64_t tally = 0;
+    uint32_t others = 0, junk = 0, accented = 0, wordLetters = 0, wordVowels = 0;
+    uint64_t letters = 0, wordStart = 0;
+    const auto endWord = [&] {
+        const uint64_t word = letters - wordStart;
+        const uint32_t length = static_cast<uint32_t>(word);
+        if (length >= kWordMin && length <= kWordMax) wordLetters += length, wordVowels += static_cast<uint32_t>(word >> 32);
+        wordStart = letters;
+    };
+    const unsigned char* const base = reinterpret_cast<const unsigned char*>(page.text.data());
+    const size_t textSize = page.text.size();
+    const Glyph* const all = page.glyphs.data();
+    const uint32_t count = static_cast<uint32_t>(page.glyphs.size());
+    const bool drawn = page.annotationEnd > page.annotationFirst && page.annotationEnd <= count;
+    const uint32_t skipFrom = drawn ? page.annotationFirst : count, skipTo = drawn ? page.annotationEnd : count;
+    for (int part = 0; part < 2; ++part)
+    for (const Glyph *gp = all + (part ? skipTo : 0), *const gend = all + (part ? count : skipFrom); gp != gend; ++gp) {
+        const Glyph& g = *gp;
+        const uint16_t flags = g.flags;
+        if (flags & (kGlyphSpace | kGlyphDropped | kGlyphClipped | kGlyphImage)) {
+            if (flags & kGlyphSpace) endWord();
+            continue;
+        }
+        if (!(g.size >= 1.0f)) continue;
+        const size_t start = g.text, length = g.textLength;
+        if (length == 1) {
+            if (start >= textSize) continue;
+            tally += 1 + (uint64_t(flags & kGlyphInvisible) << 29);
+            const unsigned char c = base[start];
+            const uint64_t letter = kAsciiLetters.of[c];
+            if (letter != 0) {
+                letters += letter;
+                continue;
+            }
+            if (c < 0x80) {
+                const uint8_t k = kAscii.of[c];
+                if (!(k & kAsciiSpace)) others++;
+                junk += (k & kAsciiJunk) ? 1 : 0;
+                endWord();
+                continue;
+            }
+        } else {
+            if (length == 0 || start + length > textSize) continue;
+            tally += 1 + (uint64_t(flags & kGlyphInvisible) << 29);
+        }
+        const unsigned char* p = base + start;
+        const unsigned char* const end = p + length;
+        while (p < end) {
+            if (*p < 0x80) {
+                const uint64_t letter = kAsciiLetters.of[*p];
+                const uint8_t k = kAscii.of[*p++];
+                if (letter != 0) {
+                    letters += letter;
+                    continue;
+                }
+                if (!(k & kAsciiSpace)) others++;
+                junk += (k & kAsciiJunk) ? 1 : 0;
+                endWord();
+                continue;
+            }
+            size_t at = size_t(p - base);
+            const uint32_t cp = NextCodePoint(std::string_view(page.text.data(), size_t(end - base)), at);
+            p = base + at;
+            if (Space(cp)) {
+                endWord();
+                continue;
+            }
+            if (Text::Repair::IsJunk(cp)) junk++;
+            if (!LatinLetter(cp)) {
+                others++;
+                endWord();
+                continue;
+            }
+            if (cp >= 0xC0) accented++;
+            letters += Vowel(cp) ? kLetter | kVowel : kLetter;
+        }
+    }
+    endWord();
+    const uint32_t latin = static_cast<uint32_t>(letters);
+    const uint32_t chars = latin + others;
+    const uint32_t counted = static_cast<uint32_t>(tally), invisible = static_cast<uint32_t>(tally >> 32);
+    signals.visibleChars = counted - invisible;
+    signals.invisibleChars = invisible;
+    signals.chars = chars, signals.junk = junk, signals.latin = latin, signals.accented = accented;
+    signals.wordLetters = wordLetters, signals.wordVowels = wordVowels;
+    uint8_t checks = 0;
+    if (chars > 0 && junk >= kJunkShare * chars) checks |= kCheckJunk;
+    if (latin >= kAccentedMinLetters && accented >= kAccentedShare * latin) checks |= kCheckAccented;
+    if (wordLetters >= kVowelMinLetters && wordVowels < kVowelShareMax * wordLetters) checks |= kCheckVowels;
+    if (glyphs >= kUnreliableMinGlyphs && unreliable * 2 > glyphs) checks |= kCheckUnreliable;
+    signals.checks = checks;
+    signals.broken = checks != 0;
+
+    const float pageArea = page.width * page.height;
+    float largest = 0;
+    if (pageArea > 0) {
+        float covered = 0;
+        for (const ImageBox& image : page.images) {
+            const float area = Area(image);
+            covered += area;
+            largest = std::max(largest, area);
+        }
+        signals.coverage = std::min(1.0f, covered / pageArea);
+        largest /= pageArea;
+    }
+    if (counted > 0 && largest >= kPageMinCoverage) {
+        const float bandLow = page.height * kRunningBand, bandHigh = page.height * (1 - kRunningBand);
+        const float sideLow = page.width * kRunningBand, sideHigh = page.width * (1 - kRunningBand);
+        bool inside = false;
+        for (int part = 0; part < 2 && !inside; ++part)
+            for (const Glyph *gp = all + (part ? skipTo : 0), *const gend = all + (part ? count : skipFrom);
+                 gp != gend && !inside; ++gp) {
+                const Glyph& g = *gp;
+                if ((g.flags & (kGlyphSpace | kGlyphDropped | kGlyphClipped | kGlyphImage)) || !(g.size >= 1.0f) ||
+                    g.textLength == 0 || size_t(g.text) + g.textLength > textSize)
+                    continue;
+                if (g.dir == 0) {
+                    const float cy = 0.5f * (g.vb + g.vt);
+                    inside = cy > bandLow && cy < bandHigh;
+                } else {
+                    const UprightBox box = GlyphPageBox(g);
+                    const float cx = 0.5f * (box.x0 + box.x1);
+                    inside = cx > sideLow && cx < sideHigh;
+                }
+            }
+        if (!inside) signals.stampChars = counted;
+    }
+    if (signals.visibleChars + signals.invisibleChars < kPageMinChars) {
+        uint32_t shapes = 0;
+        for (const Shape& s : page.shapes) {
+            const float h = s.y1 - s.y0, w = s.x1 - s.x0;
+            if (s.kind == ShapeKind::Other && s.filled && s.curved && h >= kGlyphShapeMin && h <= kGlyphShapeMax &&
+                w <= 4 * h)
+                shapes++;
+        }
+        signals.vectorText = shapes >= kVectorTextMinShapes;
+    }
+}
+
+} // namespace before
+
+bool SameSignals(const PageSignals& a, const PageSignals& b) {
+    return a.visibleChars == b.visibleChars && a.invisibleChars == b.invisibleChars && a.stampChars == b.stampChars &&
+           std::memcmp(&a.coverage, &b.coverage, sizeof a.coverage) == 0 && a.broken == b.broken &&
+           a.vectorText == b.vectorText && a.checks == b.checks && a.chars == b.chars && a.junk == b.junk &&
+           a.latin == b.latin && a.accented == b.accented && a.wordLetters == b.wordLetters &&
+           a.wordVowels == b.wordVowels;
+}
+
+// MeasurePage and its copy above give the same signals for `page`, with `unreliable` of its glyphs
+// unmapped.
+bool MeasuresAsBefore(const PageData& page, uint64_t unreliable = 0) {
+    PageSignals now, then;
+    MeasurePage(page, page.glyphs.size(), unreliable, now);
+    before::MeasurePage(page, page.glyphs.size(), unreliable, then);
+    return SameSignals(now, then);
+}
+
+// MeasurePage's one-load test of a glyph of one byte of text gives the signals it gave before.
+void TestMeasureFastPath() {
+    // A text layer of ASCII words, Latin-1 and other multi-byte letters, junk and spaces, among
+    // invisible, space, dropped, clipped and image glyphs.
+    PageData page = NewPage(1);
+    float x = AddText(page, "Plain words, and caf\xC3\xA9 \xE2\x88\x8F na\xC3\xAFve \x01 tab\tend.", 72, 700, 10);
+    x = AddText(page, "hidden layer text", x, 700, 10, kGlyphInvisible);
+    x = AddText(page, "dropped", x, 700, 10, kGlyphDropped);
+    x = AddText(page, "clipped", x, 700, 10, kGlyphClipped | kGlyphInvisible);
+    x = AddText(page, "image", x, 700, 10, kGlyphImage);
+    AddText(page, "bold italic", x, 700, 10, kGlyphBold | kGlyphItalic | kGlyphOcr | kGlyphStrike);
+    RAYOPDF_CHECK(MeasuresAsBefore(page) && MeasuresAsBefore(page, page.glyphs.size()), 2460);
+    // Sizes NaN, infinite, negative and under 1; texts out of range, of no byte, of several glyphs'
+    // bytes, or of a stray continuation byte; every flag bit.
+    PageData odd = NewPage(1);
+    AddText(odd, "abcdefgh\xC3\xA9\xE4\xB8\xAD\xF0\x9F\x98\x80 xyz", 72, 700, 10);
+    odd.text += "\x80\xBF\xFF";
+    const float sizes[] = {NAN, INFINITY, -INFINITY, -1.0f, 0.0f, 0.999f, 1.0f, 1e-30f, 12.0f};
+    const uint32_t texts[] = {0, 3, 7, 8, 10, 13, 18, 22, 23, 24, 25, 0xFFFFFFFFu, 0x80000000u};
+    const uint16_t lengths[] = {0, 1, 2, 3, 4, 0xFFFF};
+    for (uint32_t i = 0; i < 9 * 13 * 6; ++i) {
+        Glyph g = odd.glyphs[i % 12];
+        g.size = sizes[i % 9];
+        g.text = texts[(i / 9) % 13];
+        g.textLength = lengths[(i / 117) % 6];
+        g.flags = static_cast<uint16_t>(1u << (i % 17)) | static_cast<uint16_t>(i * 0x9E37u & 0x0F08u);
+        odd.glyphs.push_back(g);
+    }
+    RAYOPDF_CHECK(MeasuresAsBefore(odd), 2461);
+    // Pseudo-random pages: annotation ranges, valid or not, and scans whose text sits at their
+    // edges, upright or turned, or between them.
+    uint32_t seed = 2462;
+    const auto next = [&seed] {
+        seed = seed * 1664525u + 1013904223u;
+        return seed >> 8;
+    };
+    const char* const pieces[] = {"a", "E", " ", ".", "\x02", "\xC3\xA0", "\xC3\x97", "\xE2\x80\x83", "\xE2\x88\x8F",
+                                  "\xC2", "\x9F", "\xF0\x9F\x98", "Zq", "\t", "\xEF\xBF\xBD"};
+    for (int round = 0; round < 400; ++round) {
+        PageData p = NewPage(1);
+        if (next() % 2) p.images.push_back(ImageBox{});
+        if (!p.images.empty()) p.images[0].x1 = 612, p.images[0].y1 = next() % 2 ? 792 : 300;
+        const uint32_t n = next() % 200;
+        for (uint32_t i = 0; i < n; ++i) {
+            Glyph g;
+            g.text = static_cast<uint32_t>(p.text.size());
+            const char* piece = pieces[next() % 15];
+            p.text += piece;
+            g.textLength = static_cast<uint16_t>(next() % 8 == 0 ? next() % 4 : std::strlen(piece));
+            if (next() % 16 == 0) g.text += next() % 8;
+            static const uint16_t kFlags[] = {0, 0, 0, 0, kGlyphInvisible, kGlyphSpace, kGlyphDropped,
+                                              kGlyphClipped, kGlyphImage, kGlyphBold, kGlyphSpaceBefore};
+            g.flags = kFlags[next() % 11];
+            g.size = next() % 32 == 0 ? NAN : float(next() % 20) * 0.5f;
+            g.dir = static_cast<uint8_t>(next() % 8 == 0 ? next() % 4 : 0);
+            g.u0 = float(next() % 612), g.u1 = g.u0 + 5;
+            g.vb = float(next() % 2 ? next() % 60 : next() % 792), g.vt = g.vb + 8, g.v = g.vb + 2;
+            p.glyphs.push_back(g);
+        }
+        if (next() % 3 == 0) p.annotationFirst = next() % (n + 2), p.annotationEnd = next() % (n + 2);
+        RAYOPDF_CHECK(MeasuresAsBefore(p, next() % (n + 1)), 2462);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -2588,6 +2896,7 @@ int main() {
     TestPageMarkers();
     TestJsonOutput();
     TestJsonTurnedBox();
+    TestMeasureFastPath();
     std::puts("test_layout: all checks passed");
     return 0;
 }
