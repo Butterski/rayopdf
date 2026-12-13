@@ -432,6 +432,31 @@ Source: [algorithms §6.10](../research/algorithms.md#610-tagged-pdf-as-the-prim
   lists the form's fields (`fields`) and the markup annotations (`annotations`: highlights,
   underlines, strike-outs, squiggles, comments and FreeText notes with the text they mark), which
   leave the Markdown as it is. `links` reads links only (1.1's output), `none` no annotation.
+- Vector figures as images (`--figures=none|png`, decided 2026-12-02 for 1.3; default `none`,
+  the default output byte-identical): on a page with a figure caption, each region of vector
+  drawing that holds no image is painted at 150 dpi (`src/layout/figure_render.h`: paths in their
+  colours, rectangle clips, constant alpha, the labels of embedded fonts in black; shadings,
+  patterns, soft masks, dashes and colour images in gray or plainly) and written as a PNG image
+  like a file's images, linked where the figure stands. Only where images are written (none with
+  `--images=none` or Markdown on standard output); a figure is scaled down to at most 2^22
+  pixels, and past 2^24 pixels a page or 2^28 pixels and 1,024 figures a document further
+  figures are not drawn and a limit hit counts.
+- Internal links (`--internal-links=drop|keep`, decided 2026-12-02 for 1.3; default `drop`, the
+  text alone as before): a GoTo link becomes a link to an anchor at the block under the point its
+  destination shows (else the first block of its page; a page outside `--pages` keeps the link's
+  text), `[text](#pN-K)` and `<a id="pN-K"></a>` at the start of block K of page N, in Markdown,
+  JSON (`anchor` on the block), chunks and HTML; not with `--plain`, `--format=text` or `inspect`;
+  at most 2^24 box tests a document.
+- JSON spans (decided 2026-12-02 for 1.3): with `--json-detail=lines|words`, every line and word
+  has `span` after `text`: `[start, end]`, half-open UTF-8 byte offsets of its text in the block's
+  `markdown`, markup and escapes inside it included, `null` when the text is not found (a
+  document-wide budget of 2^27 bytes examined, past it `null` and a limit hit). Found for 99.94 %
+  of DocLayNet development's words and 99.50 % of OmniParseBench development's.
+- Images in memory (C ABI `--image-links=PREFIX`, 2026-12-02 for 1.3): the files go to
+  `--images=DIR`, linked as PREFIX + name; the command line, batch and serve do not take it. The
+  Python package's `images=True` writes into a temporary folder and returns the files in
+  `Result.images`, keyed by their link target; the loaders' `describe_image=` writes a
+  description as each image's alt text.
 
 ### D7 Command line
 
@@ -441,7 +466,7 @@ rayopdf --convert IN.pdf OUT.md [--images=DIR|none] [--password=PW] [--pages=A-B
         [--ocr=auto|off|force] [--ocr-addon=PATH] [--report] [--workers=N]
         [--format=markdown|json|chunks|inspect|text|html] [--chunk-chars=N] [--chunk-overlap=N]
         [--chunk-by=size|page] [--json-detail=blocks|lines|words]
-        [--page-markers] [--front-matter]
+        [--page-markers] [--front-matter] [--figures=none|png] [--internal-links=drop|keep]
         [--furniture=drop|keep] [--plain] [--tables=auto|html|pipe|pipe-latex]
 rayopdf --batch IN-FOLDER OUT-FOLDER [options] [--recursive] [--skip-unchanged] [--report[=FILE]]
         [--workers=N]
@@ -479,15 +504,16 @@ JSON object a line;
   **`--chunk-by=size|page`**,
   else a usage error), **`--format=inspect`**, **`--format=text`**, **`--format=html`**, **`--page-markers`**, **`--front-matter`**,
   **`--plain`**, **`--tables=html`**, **`--tables=pipe`**, **`--tables=pipe-latex`**,
-  **`--furniture=keep`**, **`--quotes=ascii`**, **`--small-caps=keep`** and
-  **`--figure-text=drop`** choose what is
+  **`--furniture=keep`**, **`--quotes=ascii`**, **`--small-caps=keep`**,
+  **`--figure-text=drop`** and **`--figures=png`** (with images written) choose what is
   written (D6): the JSON document, chunks for retrieval, the layout inspector's HTML, plain text or HTML instead of
   Markdown, page markers in the Markdown, front matter before it, text without inline markup,
   every table as HTML or every table as a pipe table (its cells escaped for a LaTeX reader with
   `pipe-latex`), page furniture kept, ASCII quotation marks, small-capitals headings as printed,
-  a figure's own text left out.
+  a figure's own text left out, vector figures written as images.
   A RayoMD payload is not used with any of them except
-  `--front-matter` (the record's `exact` is `format`).
+  `--front-matter` (the record's `exact` is `format`). **`--internal-links=keep`** (D6) writes
+  links to places in the document as links to anchors; a RayoMD payload is used with it as it is.
 - **`--batch`** converts the `*.pdf` files of a folder (with `--recursive` its subfolders too,
   hidden ones and links to folders excepted, mirrored) to `NAME.md` (`NAME.json` with
   `--format=json`, `NAME.jsonl` with `--format=chunks`, `NAME.html` with `--format=inspect` or `html`, `NAME.txt` with `--format=text`) and
@@ -630,9 +656,21 @@ documents have at least one `image_only` page and 4.1 % at least one `broken` pa
 is web-crawled PDFs, not the four target document classes, so the gate re-measures R on its own
 corpus.
 
-### Status (2026-11-27)
+### Status (2026-12-14)
 
-1.2.0 is released ([v1.2.0](../benchmarks/v1.2.0-2026-11-27.md),
+1.3.0 is released ([v1.3.0](../benchmarks/v1.3.0-2026-12-14.md),
+[release check](../benchmarks/release-check-2026-12-14.md)): `--figures=png` writes captioned
+vector figures as images (D6), `--internal-links=keep` keeps links to places in the document as
+anchors, JSON lines and words carry their span in their block's Markdown, and the Python package
+returns images in memory, which its loaders can describe; the 2026-11-28 audit's sixteen defects
+and sixteen more are fixed. Through the strict gate: the scripts' pooled CER 0.203 → 0.172
+(Arabic 0.459 → 0.223, right-to-left text on turned lines), OmniParseBench text 0.768 → 0.770
+(development, with the add-on), the scanned pages' MHS 0.847 → 0.848. Speed holds against 1.2.0
+over three copies of each binary: 0.878 ms fresh (0.886 alongside), 2,233 pages/s warm (2,237);
+documents of 4 to 39 pages are 0.15 % to 0.47 % slower, accepted for the release. The bar holds:
+(c) as above; (d) 28 fuzz targets, 24.9 h, clean, ASan sweeps in five modes clean.
+
+1.2.0 was released ([v1.2.0](../benchmarks/v1.2.0-2026-11-27.md),
 [release check](../benchmarks/release-check-2026-11-27.md)): form fields and annotations reach
 the output (`--annotations`), JSON gains lines, words, the outline, fields, annotations, links,
 page labels and roles, `--format=html` and `--format=text` join, chunks overlap or follow pages,
@@ -677,8 +715,8 @@ arXiv `table_teds`, open since 0.1.0, is 0.730 in READoc's declared options agai
 tool, NID and MHS above docling. (c): 2,207 pages/s warm, 0.912 ms fresh. (d): 25 fuzz targets,
 26.1 h, clean; ASan sweeps in three modes clean. (e): reported in the release check.
 
-- **M1 Reader:** met ([v0.0.10](../benchmarks/v0.0.10-2026-11-09.md), release checks). The 1.2.0
-  campaign covered all 27 fuzz targets.
+- **M1 Reader:** met ([v0.0.10](../benchmarks/v0.0.10-2026-11-09.md), release checks). The 1.3.0
+  campaign covered all 28 fuzz targets.
 - **M2 Text:** met ([v0.0.10](../benchmarks/v0.0.10-2026-11-09.md)).
 - **M3 Layout:** open: olmOCR `headers_footers` (0.890, docling 0.898), `long_tiny_text` in the
   default output (0.509; 0.525 in olmOCR's declared options, docling 0.523), synthetic
@@ -690,13 +728,13 @@ tool, NID and MHS above docling. (c): 2,207 pages/s warm, 0.912 ms fresh. (d): 2
 - **M6 Tagged:** open: construct F1 gate 0.98 ([v0.0.10](../benchmarks/v0.0.10-2026-11-09.md)).
 - **M7 Product:** front ends, Windows build, packaging, the speed bar, structured output, the C++
   API, library archives, the container image, the C ABI, Python wheels and the npm package done;
-  releases 0.1.0, 0.1.1, 0.2.0, 0.3.0, 0.4.0, 0.5.0, 1.0.0, 1.1.0 and 1.2.0
-  ([v1.2.0](../benchmarks/v1.2.0-2026-11-27.md), [performance.md](performance.md)); Linux arm64
+  releases 0.1.0, 0.1.1, 0.2.0, 0.3.0, 0.4.0, 0.5.0, 1.0.0, 1.1.0, 1.2.0 and 1.3.0
+  ([v1.3.0](../benchmarks/v1.3.0-2026-12-14.md), [performance.md](performance.md)); Linux arm64
   and macOS builds since 1.2.0.
 - **M8 OCR/ML gate:** decided in [ocr_ml_decision.md](ocr_ml_decision.md) and built as the add-on
   `rayopdf-ocr` ([ocr-engine.md](ocr-engine.md),
   [baselines-scanned](../benchmarks/baselines-scanned-2026-11-07.md)), which reads tables drawn
-  as images since 0.2.0; open: Hebrew, Kannada and Arabic quality.
+  as images since 0.2.0; open: Hebrew, Kannada and Arabic quality (Arabic CER 0.223 since 1.3.0).
 - **M9 Small models:** met in 0.4.0 ([decision](ocr_ml_decision.md#small-models-in-the-core-m9));
   the edge-row model was retrained twice for 0.5.0 (23 features and a sentence guard, then rows up
   to 1.6 body sizes on the rules' current features), each through the strict gate. A lower

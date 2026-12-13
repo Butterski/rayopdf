@@ -9,7 +9,7 @@
 **Fast, local PDF to Markdown and JSON, from one small executable.**<br>
 No GPU, no Python or Java runtime, no models to download. The reverse of [RayoMD](https://github.com/Butterski/rayomd).
 
-<a href="https://github.com/Butterski/rayopdf/releases"><img alt="Version: 1.2.0" src="https://img.shields.io/badge/version-1.2.0-informational?style=for-the-badge"></a>
+<a href="https://github.com/Butterski/rayopdf/releases"><img alt="Version: 1.3.0" src="https://img.shields.io/badge/version-1.3.0-informational?style=for-the-badge"></a>
 <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg?style=for-the-badge"></a>
 
 <a href="https://github.com/Butterski/rayopdf/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Butterski/rayopdf/actions/workflows/ci.yml/badge.svg"></a>
@@ -28,10 +28,10 @@ JavaScript and C/C++ programs can call it in-process.
 
 ## Status
 
-Version 1.2.0, released on 2026-11-27. RayoPDF converts PDFs that have a text layer (most PDFs
+Version 1.3.0, released on 2026-12-14. RayoPDF converts PDFs that have a text layer (most PDFs
 made by software); scanned pages need the optional OCR add-on. Each release is checked for
 quality, speed, memory use and robustness: see the
-[release check of 1.2.0](docs/benchmarks/release-check-2026-11-27.md).
+[release check of 1.3.0](docs/benchmarks/release-check-2026-12-14.md).
 
 ## Highlights
 
@@ -55,9 +55,9 @@ holds one folder with the program, its licences and this README's usage section.
 
 ```sh
 # Linux x64: one static executable, no dependencies
-curl -LO https://github.com/Butterski/rayopdf/releases/download/v1.2.0/rayopdf-1.2.0-linux-x64-static.tar.gz
-tar -xzf rayopdf-1.2.0-linux-x64-static.tar.gz
-./rayopdf-1.2.0-linux-x64-static/rayopdf --version
+curl -LO https://github.com/Butterski/rayopdf/releases/download/v1.3.0/rayopdf-1.3.0-linux-x64-static.tar.gz
+tar -xzf rayopdf-1.3.0-linux-x64-static.tar.gz
+./rayopdf-1.3.0-linux-x64-static/rayopdf --version
 ```
 
 - **Linux arm64** (from 1.2): `rayopdf-<version>-linux-arm64-static.tar.gz`, the same static
@@ -66,33 +66,33 @@ tar -xzf rayopdf-1.2.0-linux-x64-static.tar.gz
   `rayopdf-<version>-macos-arm64.tar.gz` or `rayopdf-<version>-macos-x64.tar.gz`. Downloaded with
   `curl` it runs as it is; downloaded with a browser, Gatekeeper refuses the unsigned program
   until `xattr -d com.apple.quarantine rayopdf`.
-- **Windows x64:** unpack `rayopdf-1.2.0-windows-x64.zip` and run `rayopdf.exe`.
+- **Windows x64:** unpack `rayopdf-1.3.0-windows-x64.zip` and run `rayopdf.exe`.
 - Every platform writes the same bytes for the same file and options.
 - **Python 3.9 or newer** (Linux x64 and arm64 with glibc 2.28 or newer, macOS, Windows x64):
   `pip install rayopdf`.
   See the [Python guide](docs/guide/python.md).
 - **JavaScript** (browsers and Node.js 18 or newer, WebAssembly): the npm package is attached to
-  the release and is not on the npm registry: `npm install ./rayopdf-1.2.0.tgz`. See the
+  the release and is not on the npm registry: `npm install ./rayopdf-1.3.0.tgz`. See the
   [JavaScript guide](docs/guide/javascript.md).
-- **Container image:** `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/w" ghcr.io/butterski/rayopdf:1.2.0 --convert in.pdf out.md`.
+- **Container image:** `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/w" ghcr.io/butterski/rayopdf:1.3.0 --convert in.pdf out.md`.
   See the [container guide](docs/guide/container.md).
 - **C and C++:** the `rayopdf-lib` archives hold a static library and its header. See the
   [C and C++ guide](docs/guide/cpp.md).
-- **OCR add-on (optional, Linux x64 and Windows x64):** unpack `rayopdf-ocr-1.2.0-<platform>`
+- **OCR add-on (optional, Linux x64 and Windows x64):** unpack `rayopdf-ocr-1.3.0-<platform>`
   into the same folder as `rayopdf`. RayoPDF then finds `rayopdf-ocr` beside itself and starts it
   only for pages that have no usable text. It reads Latin and CJK text; the optional script pack
   adds Cyrillic, Korean, Arabic, Devanagari, Tamil and Kannada. OCR takes about 2 seconds a page,
   not milliseconds. See the [OCR guide](docs/guide/ocr.md).
 
-| Release file | Size, 1.2.0 | For |
+| Release file | Size, 1.3.0 | For |
 |---|---:|---|
-| `rayopdf-<version>-linux-x64-static.tar.gz` | 2,226 KB | Linux: one static executable |
-| `rayopdf-<version>-linux-arm64-static.tar.gz` | 2,072 KB | Linux arm64: one static executable |
-| `rayopdf-<version>-macos-arm64.tar.gz`, `-macos-x64.tar.gz` | 1,659 KB / 1,811 KB | macOS: `rayopdf` |
-| `rayopdf-<version>-windows-x64.zip` | 2,252 KB | Windows: `rayopdf.exe` |
-| `rayopdf-lib-<version>-<platform>` | 1,805 to 2,144 KB | C++ API for each platform: `librayopdf.a`, header, example |
-| `rayopdf-<version>-py3-none-<platform>.whl` | 1,625 to 2,221 KB | Python on Linux x64 and arm64, macOS and Windows |
-| `rayopdf-<version>.tgz` | 1,314 KB | JavaScript (WebAssembly) |
+| `rayopdf-<version>-linux-x64-static.tar.gz` | 2,268 KB | Linux: one static executable |
+| `rayopdf-<version>-linux-arm64-static.tar.gz` | 2,108 KB | Linux arm64: one static executable |
+| `rayopdf-<version>-macos-arm64.tar.gz`, `-macos-x64.tar.gz` | 1,688 KB / 1,844 KB | macOS: `rayopdf` |
+| `rayopdf-<version>-windows-x64.zip` | 2,266 KB | Windows: `rayopdf.exe` |
+| `rayopdf-lib-<version>-<platform>` | 1,842 to 2,202 KB | C++ API for each platform: `librayopdf.a`, header, example |
+| `rayopdf-<version>-py3-none-<platform>.whl` | 1,659 to 2,238 KB | Python on Linux x64 and arm64, macOS and Windows |
+| `rayopdf-<version>.tgz` | 1,355 KB | JavaScript (WebAssembly) |
 | `rayopdf-ocr-<version>-<platform>` | 34 MB | The OCR add-on with its models (Linux x64, Windows x64) |
 | `rayopdf-ocr-scripts-<version>-<platform>` | 20 MB | Optional: more scripts for the OCR add-on |
 
@@ -129,9 +129,10 @@ Options go after the paths, in any order. The most used:
 | Option | What it does |
 |---|---|
 | `--images=DIR` / `--images=none` | Write image files to DIR, or write none. Default: `OUT-images/` beside `OUT.md` (none with `-`). |
+| `--figures=png` | Also write each captioned vector figure (a plot or diagram drawn with paths) as a PNG image, linked where it stands. Only where images are written. |
 | `--pages=A-B` | Convert pages A to B only (1-based; `3`, `3-` and `-7` work too). |
 | `--password=PW` | Open an encrypted PDF. |
-| `--format=json` | One JSON object: the document's metadata and its blocks, each with its type, page, position and Markdown. `--json-detail=lines` or `words` adds each block's lines, or lines and words, with their positions. |
+| `--format=json` | One JSON object: the document's metadata and its blocks, each with its type, page, position and Markdown. `--json-detail=lines` or `words` adds each block's lines, or lines and words, with their positions and where they stand in the block's Markdown. |
 | `--format=chunks` | JSON Lines, one chunk for retrieval a line, each with its heading path and pages. `--chunk-chars=N` sets the size (default 4,000 bytes), `--chunk-overlap=N` repeats up to N bytes of the chunk before, `--chunk-by=page` also ends a chunk at every page. |
 | `--format=inspect` | One HTML file that draws each page's lines and blocks in reading order, to see what the layout analysis decided. |
 | `--format=text` | Plain text without markup; pages separated by form feeds. |
@@ -140,6 +141,7 @@ Options go after the paths, in any order. The most used:
 | `--page-markers` | Write `<!-- page N -->` before each page's Markdown. |
 | `--front-matter` | Start the Markdown with YAML front matter from the PDF's metadata. |
 | `--plain` | No inline markup: no emphasis, code spans, links or `<sup>`/`<sub>` (their text stays). |
+| `--internal-links=keep` | Write links to places in the document as links to anchors at the blocks they lead to (`[see 2](#p5-3)`). Default: their text only. |
 | `--tables=html` / `--tables=pipe` | Every table as HTML, or every table as a pipe table. Default: pipe tables, and HTML only for a table whose cells span rows. |
 | `--furniture=keep` | Keep running headers, footers and page numbers (removed by default). |
 | `--annotations=links` / `--annotations=none` | Read link annotations only, or no annotation. Default: links, and the text of form fields (check boxes as task items) and FreeText annotations where it stands. |
@@ -160,17 +162,17 @@ the place, for example a page without a text layer. Exit codes: 0 converted, 2 u
 
 ## Benchmarks
 
-RayoPDF 1.2.0 against other converters on public benchmarks and on a synthetic corpus with
+RayoPDF 1.3.0 against other converters on public benchmarks and on a synthetic corpus with
 exact ground truth. Higher is better. Measured by this project on an AMD Ryzen 5 PRO 4650GE,
-each tool in its own container: RayoPDF on 2026-11-27, docling and the text-layer tools on
-2026-11-05 (the synthetic corpus on 2026-11-06), kordoc on 2026-11-12.
+each tool in its own container: RayoPDF on 2026-12-03 and 04, docling and the text-layer tools
+on 2026-11-05 (the synthetic corpus on 2026-11-06), kordoc on 2026-11-12.
 
 | Benchmark | RayoPDF, default output | RayoPDF, benchmark's conventions | kordoc 4.24.66 (OCR off) | docling 2.147.0 (no OCR) | Best text-layer tool |
 |---|---:|---:|---:|---:|---:|
 | opendataloader-bench, 200 pages: overall | 0.917 | **0.944** | 0.939 | 0.884 | 0.885 |
 | olmOCR-bench: multi-column / tables / headers and footers | 0.733 / 0.649 / 0.890 | **0.764** / **0.656** / 0.891 | 0.490 / 0.534 / 0.421 | 0.695 / 0.610 / **0.898** | 0.667 / 0.615 / 0.554 |
 | olmOCR-bench: arXiv math | – | **0.860** | 0.000 | 0.000 | 0.538 |
-| READoc, 150 arXiv papers: text / headings / tables | 0.803 / 0.716 / 0.604 | **0.893** / **0.719** / **0.730** | 0.787 / 0.297 / 0.322 | 0.841 / 0.403 / 0.656 | 0.826 / 0.515 / 0.685 |
+| READoc, 150 arXiv papers: text / headings / tables | 0.804 / 0.716 / 0.604 | **0.893** / **0.719** / **0.730** | 0.787 / 0.297 / 0.322 | 0.841 / 0.403 / 0.656 | 0.826 / 0.515 / 0.685 |
 | READoc, 150 GitHub READMEs: text / headings | **0.936** / **0.882** | – | 0.835 / 0.405 | 0.908 / 0.471 | 0.874 / 0.778 |
 | Synthetic corpus, 11 PDF producers: Markdown constructs (F1) | **0.971** | (same) | 0.468 | 0.560 | 0.628 |
 
@@ -184,11 +186,11 @@ text with a similarity (NID) of 0.918, against 0.754 for docling with OCR and 0.
 Tesseract (those two measured on 2026-11-07).
 
 Time to convert, start to exit, as a fresh process on one CPU core (other tools measured on
-2026-11-09, RayoPDF on 2026-11-27):
+2026-11-09, RayoPDF on 2026-12-13):
 
 | Tool | Version | One page | A 33-page report | Peak memory |
 |---|---|---:|---:|---:|
-| **RayoPDF** | 1.2.0 | **1.09 ms** | **10.9 ms** | **7 MiB** |
+| **RayoPDF** | 1.3.0 | **0.96 ms** | **10.6 ms** | **7 MiB** |
 | pdftotext (plain text only) | Poppler 25.03 | 17 ms | 46 ms | 18 MiB |
 | liteparse | 2.18.0 | 27 ms | 138 ms | 33 MiB |
 | edgeparse | 0.3.2 | 45 ms | 306 ms | 27 MiB |
@@ -206,7 +208,7 @@ Where other tools lead:
   the synthetic PDFs rendered from HTML by WeasyPrint (0.877 against 0.792).
 - **PyMuPDF** and **docling** lead READoc's arXiv tables in the default output (0.685 and 0.656
   against 0.604), and docling and liteparse lead its arXiv text there (0.841 and 0.826 against
-  0.803). READoc writes formulas and tables the way LaTeX sources do; with its conventions
+  0.804). READoc writes formulas and tables the way LaTeX sources do; with its conventions
   RayoPDF leads.
 - **GPU converters** built on vision-language models (olmOCR, MinerU, marker) were not run; on
   scanned pages they are expected to be stronger.
@@ -216,8 +218,10 @@ Every benchmark, tool version and number, and how to reproduce them:
 
 ## Limitations
 
-- **Not a renderer.** RayoPDF recovers text and structure; it does not render pages, and a
-  figure drawn as vector graphics does not become an image.
+- **Not a renderer.** RayoPDF recovers text and structure; it does not render pages. A figure
+  drawn as vector graphics becomes an image only with `--figures=png`, and only on a page with a
+  figure caption; its labels are drawn where the PDF embeds their font, and shadings, patterns
+  and soft masks are drawn plainly.
 - **Scans need the OCR add-on**, which takes seconds a page. Hebrew is not read yet; Arabic and
   Kannada are rough. Formulas on scanned pages stay text.
 - **Tables of scientific papers** are weaker in the default output than with READoc's

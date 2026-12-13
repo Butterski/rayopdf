@@ -51,14 +51,20 @@ Then by type:
 | `image` | `file` (the link target, or `null` when the image was not written), `alt` |
 | `footnote` | `number` |
 
-Any block may also have `quote` (the block-quote depth, when above 0) and, on the first block
-of an alert, `alert` (`note`, `tip`, `important`, `warning` or `caution`).
+Any block may also have `quote` (the block-quote depth, when above 0), on the first block of an
+alert `alert` (`note`, `tip`, `important`, `warning` or `caution`) and, with
+`--internal-links=keep` (1.3.0 and later), on a block a link leads to `anchor`: the id of the
+anchor its `markdown` holds (`"p5-3"`), just before `lines` (or `markdown`).
 
 With `--json-detail=lines` (or `words`) every block also has `lines`, just before `markdown`:
-one `{"page","box":[x0,y0,x1,y1],"text"}` a line in reading order (a table: its cells' lines,
-cell by cell; an image or a comment: `[]`). `text` is the line as printed: words joined by one
-space, no markup, no list marker, no inline image; a hyphen at a line's end stays.
-`--json-detail=words` adds `"words":[{"box","text"}...]` to each line. The default
+one `{"page","box":[x0,y0,x1,y1],"text","span"}` a line in reading order (a table: its cells'
+lines, cell by cell; an image or a comment: `[]`). `text` is the line as printed: words joined by
+one space, no markup, no list marker, no inline image; a hyphen at a line's end stays.
+`--json-detail=words` adds `"words":[{"box","text","span"}...]` to each line. `span` (1.3.0 and
+later) is where the line or word stands in the block's `markdown`: `[start,end]`, byte offsets
+into its UTF-8 bytes, `end` excluded, the bytes between holding the text with the markup and
+escapes the Markdown wrote inside it; `null` when the text is not found there. In Python and
+JavaScript, index the UTF-8 encoding of `markdown`, not the string. The default
 (`--json-detail=blocks`) writes no `lines`.
 
 Last, every block has `markdown`: exactly the bytes `--format=markdown` writes for it. The

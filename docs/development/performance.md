@@ -1893,13 +1893,73 @@ CIDFontType2, the simple font's cached program).
   on ext4, 2-5 µs lost for a replaced one (`bench.py fresh` and a rerun batch replace their
   outputs), and no instruction or fault count moves: not kept.
 
+## Twenty-seventh round (1.3)
+
+The round took back what 1.3's fixes cost (the sixteen fixes of the 2026-11-28 audit: odl +0.19 %
+instructions, and about 0.7 % of the warm loop's time under one placement), placed the fresh
+process's read-only data and read line texts in place. Every step is output-identical: G-bytes over
+5,886 documents in ten option sets (58,860 comparisons, 0 differ). User instructions are
+`instr.sh`'s against the commit before; machine as above.
+
+|Step|Change|Effect|
+|---|---|---|
+|`2b5add4` layout: line texts read in place|`LineView`: a line's text as a view into the page text when its glyphs' texts follow each other there with one space at each word break, else built in a scratch string; the callers that only read a line's text take the view, those that join lines append from it (checks 2450-2459)|odl −0.16 %, syn6 −0.49 %, SafeDocs −0.15 %, `multi_column` and `tables` −0.10 %, heavy10 −0.01 %, `arxiv_math` +0.016 %|
+|`a7fc471` perf(layout): `MeasurePage`'s common glyph|One 8-byte load of a glyph's text, length and flags tells a glyph of one byte and no skipped flag; those glyphs and the skipped ones run in a tight loop of their own, every other glyph through the code as it was (checks 2460-2462 compare the function with the one before)|odl −0.075 %, syn6 −0.12 %, `multi_column` −0.10 %, `arxiv_math` −0.05 %|
+|`369b3d6` perf(writer): the internal links' bracket test apart|`WriteWords`' run loop tested every glyph for a bracket to escape inside an internal link, a test only `--internal-links=keep` needs; the run loop is 1.2.0's again|odl −0.055 %, `multi_column` −0.06 %, `arxiv_math` −0.05 %|
+|`eef1b31` perf(layout): the fixes' cost in three functions|`Spend` reads the stream's lexer and resources from members and `ShowItems` calls `Multiply` (odl −0.045 %); a stack of one rule reads no rule pieces (−0.025 %); `BuildBlocks` weighs the body size's keys in ascending order (−0.027 %)|odl −0.06 %, `arxiv_math` −0.10 %|
+|`0c675c6` perf(tables): rule pieces sorted once|`CollectEdges` keeps the horizontal pieces as drawn from `MergeEdges`' sort and `RuleStacks` looks them up there, instead of reading every ruling again (pages of more than 2,048 verticals, as odl 141's 9,145 rulings, which the audit sent to `RuleStacks`)|odl −0.09 %, heavy10 −0.28 %, SafeDocs and `tables` −0.10 %|
+|`17808de` perf: hot code over every odl document, hot read-only data placed|`tools/hot_sections.py` ranks code over all 200 odl PDFs, then the synthetic fixtures, and traces each conversion's loads with lackey: `src/hot_data.ld` puts the `.rodata` sections conversions read in one `.rodata.hot` block after `.rodata`, in the read-only segment|fresh page faults median 135 → 130.5 (A/A 136), time −2.5 % paired (A/A +0.4 %)|
+|`13eb304` perf(inflate): a root of 10 bits|A dynamic block whose literal/length codes are at most 10 bits long fills a root of 1,024 entries, read by its own build of the decode loop with a constant mask|odl −0.08 %, `multi_column` −0.07 %, `arxiv_math` −0.18 %|
+|`b3670c8`, `b0f8ab4` perf: placement for 1.3.0's code|Both scripts regenerated over the release code; code ranked in steps of 5 % of each tier's conversions, in the default layout's order within a step|warm odl at 1.2.0's speed (three copies of each binary: +0.17 % slower, A/A bound 0.21 %); fresh page faults median 130, as 1.2.0|
+
+**The warm loop and the placement.** After the steps above 1.3.0's code ran fewer instructions
+than 1.2.0 (odl −0.28 %), but its warm loop ran 1.0-1.3 % slower and the 27 multi-page documents
+1 % to 4 % slower. Over the steady loop (`--bench` 30 runs against 6, CPU 3) L1 instruction-cache
+misses were +5 % on odl and +43 % on the multi-page documents, branch misses +0.7 % and +2.3 %. The
+placement, not the code: 1.2.0's own code without `src/hot.ld` ran 1.2 % slower than 1.2.0 as
+released, and placed by 1.3.0's script 1.0 % slower. Under one placement the audit's code ran
+0.7 % slower than 1.2.0's and 1.3.0's code as fast within 0.1 %: the steps above took the fixes'
+time back. Ranked by exact counts over 200 documents, code run by 398 of 400 conversions was
+parted from code run by all 400, and with it the functions of a file that run together; ranked in
+steps of 5 %, the warm loop is 1.2.0's again. Branch misses stay about 2 % higher on the
+multi-page documents under every placement tried: a property of 1.3.0's code, part of it the
+tagged documents `treeorder` sends down the geometric path (table detection 14 % more
+instructions on that set, the tagged path 30 % fewer). Those documents stay 0.5 % slower at one
+worker and 0.15 % at four, a cost kept with the fixes.
+
+**Copy luck**, found here: where a binary file's pages sit in the page cache decides how its code
+maps into the physically indexed L2 cache. Copies of one binary made one after the other ran up
+to 0.5 % apart warm, and on the multi-page documents (fresh processes) two copies of 1.2.0 ran
+1.9 % apart over three rounds, which an A/A pair of one copy run twice does not see. 1.3.0's
+times were judged by the mean of three fresh copies of each binary.
+
+### Tried and rejected (2026-12-03 to 13)
+
+- **The plan's per-block inflate root** (`min(11, longest code)` with the mask in a register):
+  the mask was spilled in `DecodeCodesBmi2`'s loop, odl +0.28 %, heavy10 +0.85 %; replaced by
+  the two builds above.
+- **`MeasurePage`'s fast path as a branch in the loop:** +0.022 % odl; the separate loop above
+  was kept.
+- **Pending simple fonts kept compact** (`PendingSimple`, a `SimpleLoad` rebuilt when the font
+  is first used): fresh page faults median 130 → 129, but odl +0.20 % and `arxiv_math` +0.27 %
+  (the pending record, the ToUnicode map moved into it, a second `SimpleLoad` for each font that
+  completes); with the `SimpleLoad` on the stack odl +0.075 % and 131 faults (its 7 KB frame).
+- **Placements of hot code:** the hottest sections first (by callgrind instructions, 32 to
+  256 KiB before the 5 % steps) had the fewest L1 instruction-cache misses in the steady loop but
+  ran warm odl 0.4 % to 0.5 % slower than the 5 % steps (three copies of each binary); steps of
+  25 % and 10 % and the default layout's order alone were 0.1 % to 0.3 % slower, 1.2.0's 52
+  documents with exact counts 0.8 %; the 5 % steps with the hottest first gained nothing.
+- **The operator loop's shape:** the operator budget's test before the operator's look-up (as
+  in 1.2.0) made warm odl 1.2 % slower; `Multiply` left to GCC's inlining, no change.
+
+The first G-FRESH of `17808de`'s placement (generated on the audit's code, on a loaded machine)
+lowered the fault median by 2 against an A/A difference of 1, one short of the rule: it was
+regenerated on the final code and passed (above).
+
 ## Open candidates (measured, not done)
 
-- **Text path:** line and word texts read in place when contiguous in the page text, instead of
-  copied by the callers that only read them (twelfth round: only one-word lines are contiguous,
-  the copies being 0.4-0.5 % of odl, `multi_column` and `tables`).
-- **The OCR route's `MeasurePage`** (1.3 % of odl, 1.6 % of `multi_column` after the
-  twenty-second round, about 27 instructions a glyph): counts per font slot are untried.
+- **The OCR route's `MeasurePage`:** after the twenty-seventh round's loop for the common glyph,
+  counts per font slot are untried.
 - **Order and the writer:** Breuel's topological order (about 14 M on `multi_column` after the
   twenty-second round, spread over the pairs' tests, the overlap rows, the side-by-side search and
   the picks); the writer's `StyleWords` (31 M on `multi_column` after the twentieth round). Round
