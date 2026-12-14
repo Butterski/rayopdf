@@ -110,7 +110,7 @@ struct HiddenScratch {
     }
 };
 
-// The calling thread's scratch (common/per_thread.h).
+// The calling thread's scratch (common/per_thread.h), made at its first use.
 HiddenScratch& ThreadHiddenScratch();
 
 // Flags the hidden glyphs of `page` from what `scratch` recorded of it (see above).

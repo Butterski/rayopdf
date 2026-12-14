@@ -128,7 +128,7 @@ bool InterpretShared(const Document& document, const ConvertOptions& options, in
             }
             InterpretPage(document, cache, first + static_cast<int>(slot), options.annotations,
                           conversion.links.empty() ? nullptr : &conversion.links[slot], conversion.pages[slot],
-                          stats[slot], options.hiddenText, &conversion.oc);
+                          stats[slot], options.hiddenText, &conversion.oc, options.oneShot);
             Measure(stats[slot], options.ocr.mode, slot, conversion);
         });
     }
@@ -207,7 +207,7 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
             PageStats stats;
             InterpretPage(document, fonts, index, options.annotations,
                           conversion->links.empty() ? nullptr : &conversion->links[slot], pages[slot], stats,
-                          options.hiddenText, &conversion->oc);
+                          options.hiddenText, &conversion->oc, options.oneShot);
             Measure(stats, options.ocr.mode, slot, *conversion);
             Tally(stats, report);
         }

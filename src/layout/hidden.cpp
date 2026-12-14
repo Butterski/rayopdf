@@ -227,12 +227,18 @@ void CountRuns(PageData& page, std::vector<std::pair<uint32_t, HiddenReason>>& h
 
 } // namespace
 
+// Behind a pointer, made at a thread's first drop-mode page: as a thread_local object the scratch
+// grew the static TLS block by 256 bytes, which moved the main thread's descriptor (after that
+// block) so that the kernel's first write to its rseq area touched a page of its own: one page
+// fault more for every fresh conversion, in keep mode too.
 HiddenScratch& ThreadHiddenScratch() {
-    return PerThread<HiddenScratch>();
+    std::unique_ptr<HiddenScratch>& scratch = PerThread<std::unique_ptr<HiddenScratch>>();
+    if (!scratch) scratch.reset(new HiddenScratch());
+    return *scratch;
 }
 
 void ReleaseHiddenScratch() {
-    PerThread<HiddenScratch>() = HiddenScratch();
+    PerThread<std::unique_ptr<HiddenScratch>>().reset();
 }
 
 void MarkHiddenText(PageData& page, HiddenScratch& s) {

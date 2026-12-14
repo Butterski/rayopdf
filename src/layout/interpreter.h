@@ -100,10 +100,12 @@ struct PageStats {
 // cleared first, also gets the page's link annotations, URI and GoTo (none when `annotations` is
 // None). `hidden` Drop flags the page's hidden text (the conversion's mode), with `oc` the
 // document's optional content when it has any (read in drop mode only); glyph-shape recovery,
-// figures and tests read pages with Keep.
+// figures and tests read pages with Keep. `oneShot` (ConvertOptions::oneShot): the process ends
+// with the conversion.
 void InterpretPage(const Document& document, Text::FontCache& fonts, int index, AnnotationMode annotations,
                    std::vector<PageLink>* links, PageData& page, PageStats& stats,
-                   HiddenTextMode hidden = HiddenTextMode::Keep, const OptionalContent* oc = nullptr);
+                   HiddenTextMode hidden = HiddenTextMode::Keep, const OptionalContent* oc = nullptr,
+                   bool oneShot = false);
 
 // The pages the GoTo links of `links` (one list a page) lead to, through the document's
 // destinations (an explicit destination, or one named in the catalog's /Dests or /Names /Dests;

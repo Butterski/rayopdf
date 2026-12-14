@@ -450,10 +450,10 @@ RAYOPDF_NOINLINE bool GeneralGlyphBox(const Placement& p, double width, double v
 class Interpreter {
 public:
     Interpreter(const Document& document, Text::FontCache& fonts, PageData& page, PageStats& stats,
-                HiddenTextMode hidden, const OptionalContent* oc)
+                HiddenTextMode hidden, const OptionalContent* oc, bool oneShot)
         : doc_(document), fonts_(fonts), page_(page), stats_(stats),
           hidden_(hidden == HiddenTextMode::Drop ? &ThreadHiddenScratch() : nullptr),
-          oc_(hidden_ && oc && oc->present ? oc : nullptr) {
+          oc_(hidden_ && oc && oc->present ? oc : nullptr), oneShot_(oneShot) {
         if (hidden_) {
             hidden_->Clear();
             paintAt_ = hidden_->paints.get();
@@ -503,6 +503,8 @@ private:
     // The record store grown (made at the page's first paint); false at kMaxPaintRecordsPerPage
     // records.
     RAYOPDF_NOINLINE bool PaintRoom();
+    // The record store made for at least `capacity` records before the page's first paint.
+    RAYOPDF_NOINLINE void ReservePaints(uint32_t capacity);
     // Once a text operator's run is known, after the fill colour, render mode or alpha changed
     // (dirty_): drop mode starts a colour segment at glyph `glyph` when the colour or its test
     // differs from the last segment's.
@@ -683,6 +685,7 @@ private:
     // images and paint records it made go when it ends (SetLayerDepth).
     const OptionalContent* oc_ = nullptr;
     uint32_t ocHiddenDepth_ = 0;
+    bool oneShot_ = false;  // InterpretPage's `oneShot`: a heavy page reserves its paint records (Run)
     // What the page held when the outermost hidden layer began (SetLayerDepth).
     size_t layerShapes_ = 0, layerRulings_ = 0, layerImages_ = 0, layerInlineImages_ = 0, layerPaints_ = 0;
     uint32_t translucentForms_ = 0;
@@ -748,6 +751,14 @@ void Interpreter::Run(int index, AnnotationMode annotations, std::vector<PageLin
     if (content.size() >= kShapeReserveFrom) {
         page_.shapes.reserve(std::min<size_t>(content.size() / 16, kMaxShapesPerPage));
         page_.rulings.reserve(std::min<size_t>(content.size() / 8, kMaxRulingsPerPage));
+        // A one-shot conversion's paint records of drop mode as the shapes: a record for 16 bytes,
+        // made before the first paint, so that the store is not copied into new memory as it grows
+        // (odl 141's doublings copied 445 KB of records and first-touched each copy). Not in a
+        // process that goes on: there the store is kept for the thread's later pages, and a large
+        // reserve given back at the next one moved glibc's mmap threshold (olmOCR arxiv_math in
+        // one --batch: +0.06 % instructions).
+        if (hidden_ && oneShot_)
+            ReservePaints(static_cast<uint32_t>(std::min<size_t>(content.size() / 16, kMaxPaintRecordsPerPage)));
     }
     if (!content.empty()) RunStream(content, doc_.Resources(index), 0);
     // Marked content left open at the end still applies its ActualText.
@@ -1120,6 +1131,16 @@ bool Interpreter::PaintRoom() {
     paintAt_ = s.paints.get() + used;
     paintEnd_ = s.paints.get() + capacity;
     return true;
+}
+
+void Interpreter::ReservePaints(uint32_t capacity) {
+    HiddenScratch& s = *hidden_;
+    if (capacity <= s.paintCapacity) return;
+    // Nothing is copied: the page has painted nothing yet.
+    s.paints.reset(new PaintRecord[capacity]);
+    s.paintCapacity = capacity;
+    paintAt_ = s.paints.get();
+    paintEnd_ = s.paints.get() + capacity;
 }
 
 void Interpreter::NoteColour(size_t glyph) {
@@ -2705,10 +2726,10 @@ void AppendTextString(std::string_view bytes, std::string& out) {
 
 void InterpretPage(const Document& document, Text::FontCache& fonts, int index, AnnotationMode annotations,
                    std::vector<PageLink>* links, PageData& page, PageStats& stats, HiddenTextMode hidden,
-                   const OptionalContent* oc) {
+                   const OptionalContent* oc, bool oneShot) {
     page.Clear();
     page.number = index + 1;
-    Interpreter interpreter(document, fonts, page, stats, hidden, oc);
+    Interpreter interpreter(document, fonts, page, stats, hidden, oc, oneShot);
     interpreter.Run(index, annotations, links);
 }
 
