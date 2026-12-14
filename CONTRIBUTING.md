@@ -15,7 +15,9 @@ them.
 - **Measured claims.** Quality is what the evaluation harness scores, speed is what a pinned A/B
   shows; both are recorded with date, machine and versions.
 - **Nothing generated in the repository:** no PDFs, corpora, models, images, build trees or
-  benchmark output.
+  benchmark output. The exceptions are written by a script from tracked text: the generated
+  tables and model dumps (below), and the README's SVG images `docs/assets/readme/*.svg` and
+  `docs/assets/branding/social-card.svg`.
 
 ## Build and test
 
@@ -130,6 +132,14 @@ python3 tools/bench.py tools --bin NEW --doc NAME=DOC.pdf               # agains
 trained dumps `eval/models/<name>.json` and `<name>.meta.json` (written by `eval/train/<name>.py`,
 docs/development/evaluation.md § Training data of the small models). After changing a generator
 or a model, regenerate and check: `python3 tools/gen_<name>_tables.py --check`.
+
+The README's banner, terminal demo and charts (`docs/assets/readme/*.svg`, light and dark) and
+the social preview card (`docs/assets/branding/social-card.svg`) are written by
+`tools/gen_readme_assets.py` only, from `docs/benchmarks.md` (the speed table and the
+opendataloader-bench table), the README's sizes table, the logo `docs/assets/branding/rayopdf.svg`
+and the terminal transcript `docs/assets/readme/demo.txt`. After changing one of those, run
+`python3 tools/gen_readme_assets.py`; `--check` writes nothing and names each file that differs
+(the Repository Hygiene workflow runs it).
 
 ## Versions and releases
 

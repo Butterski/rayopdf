@@ -11,7 +11,8 @@ Checks, over the files git tracks:
     line after a shebang or a Dockerfile syntax directive);
   - README.md has the H2 sections tools/package.py copies, and its Status names VERSION;
   - every record under docs/benchmarks/ is linked from docs/benchmarks/README.md;
-  - relative links in the Markdown documents point at tracked files;
+  - relative links in the Markdown documents point at tracked files, and so do their relative
+    HTML src and srcset attributes (the README's images);
   - every fuzz target is named tests/fuzz/fuzz_<module>_<name>.cpp for a module under src/.
 """
 
@@ -49,11 +50,39 @@ def spdx_missing(path: str) -> bool:
     return not lines or lines[0].strip() != marker
 
 
+def without_code(text: str) -> str:
+    """The text without fenced blocks and code spans."""
+    text = re.sub(r"(?ms)^```.*?^```", "", text)
+    return re.sub(r"`[^`\n]*`", "", text)
+
+
 def markdown_links(text: str) -> list[str]:
     """Targets of [text](target) outside fenced blocks and code spans."""
-    text = re.sub(r"(?ms)^```.*?^```", "", text)
-    text = re.sub(r"`[^`\n]*`", "", text)
-    return re.findall(r"\]\(([^)\s]+)\)", text)
+    return re.findall(r"\]\(([^)\s]+)\)", without_code(text))
+
+
+def html_sources(text: str) -> list[str]:
+    """Targets of HTML src and srcset attributes outside fenced blocks and code spans; each
+    candidate of a srcset counts, without its width or density."""
+    targets = []
+    for name, value in re.findall(r'\b(src|srcset)="([^"]*)"', without_code(text)):
+        candidates = value.split(",") if name == "srcset" else [value]
+        targets += [c.split()[0] for c in candidates if c.split()]
+    return targets
+
+
+def resolve(document: str, target: str) -> str:
+    """A relative target of `document` as a path from the repository's root ("" for itself)."""
+    local = target.split("#", 1)[0]
+    resolved = (Path(document).parent / local).as_posix() if local else document
+    parts: list[str] = []
+    for part in resolved.split("/"):
+        if part == "..":
+            if parts:
+                parts.pop()
+        elif part not in ("", "."):
+            parts.append(part)
+    return "/".join(parts)
 
 
 def main() -> int:
@@ -88,21 +117,18 @@ def main() -> int:
     for path in files:
         if not path.endswith(".md") or path.startswith(("third_party/", "eval/fixtures/")):
             continue
-        for target in markdown_links((REPO / path).read_text(encoding="utf-8")):
+        text = (REPO / path).read_text(encoding="utf-8")
+        for target in markdown_links(text):
             if re.match(r"^[a-z][a-z0-9+.-]*:|^#", target):
                 continue
-            local = target.split("#", 1)[0]
-            resolved = (Path(path).parent / local).as_posix() if local else path
-            parts: list[str] = []
-            for part in resolved.split("/"):
-                if part == "..":
-                    if parts:
-                        parts.pop()
-                elif part not in ("", "."):
-                    parts.append(part)
-            resolved = "/".join(parts)
+            resolved = resolve(path, target)
             if resolved and resolved not in known and resolved not in directories:
                 findings.append(f"{path}: link to {target} points at nothing tracked")
+        for target in html_sources(text):
+            if re.match(r"^[a-z][a-z0-9+.-]*:|^#|^//", target):
+                continue
+            if resolve(path, target) not in known:
+                findings.append(f"{path}: image {target} is not a tracked file")
 
     modules = {Path(f).parts[1] for f in files if f.startswith("src/") and len(Path(f).parts) > 2}
     for path in files:

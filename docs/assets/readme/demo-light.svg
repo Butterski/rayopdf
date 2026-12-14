@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Written by tools/gen_readme_assets.py; do not edit. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="520" viewBox="0 0 880 520" role="img" aria-labelledby="title">
+<title id="title">A terminal: rayopdf converts d04-paper.pdf to Markdown, then head shows the first lines</title>
+<style>text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;white-space:pre}text.ui{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}@media (prefers-reduced-motion:no-preference){.r{animation:reveal .5s both}.cursor{animation:blink 1.1s step-end infinite}@keyframes reveal{from{clip-path:inset(-4px 100% -4px -4px)}to{clip-path:inset(-4px -4px -4px -4px)}}@keyframes blink{50%{opacity:0}}}</style>
+<rect x="0.5" y="0.5" width="879" height="519" rx="14" fill="#F6F8FA" stroke="#D0D7DE"/>
+<circle cx="22" cy="20" r="6" fill="#FF5F57"/>
+<circle cx="42" cy="20" r="6" fill="#FEBC2E"/>
+<circle cx="62" cy="20" r="6" fill="#28C840"/>
+<line x1="0.5" y1="40.5" x2="879.5" y2="40.5" stroke="#D0D7DE"/>
+<text class="ui" x="440" y="25" font-size="13" text-anchor="middle" fill="#59636E">rayopdf</text>
+<g class="r" style="animation-delay:0s;animation-duration:.5s;animation-timing-function:steps(40,end)"><text x="24" y="80" font-size="14" fill="#1F2328"><tspan fill="#1A7F37" font-weight="700">$</tspan> rayopdf --convert d04-paper.pdf paper.md</text></g>
+<g class="r" style="animation-delay:0.6s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="106" font-size="14" fill="#1F2328"><tspan fill="#1A7F37">✓</tspan> d04-paper.pdf → paper.md · 4 pages · 3.1 ms · 1 image</text></g>
+<g class="r" style="animation-delay:1.2s;animation-duration:.5s;animation-timing-function:steps(19,end)"><text x="24" y="132" font-size="14" fill="#1F2328"><tspan fill="#1A7F37" font-weight="700">$</tspan> head -n 12 paper.md</text></g>
+<g class="r" style="animation-delay:1.8s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="158" font-size="14" fill="#1F2328">Sentinel start D04.</text></g>
+<g class="r" style="animation-delay:2.4s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="184" font-size="14" fill="#1F2328"></text></g>
+<g class="r" style="animation-delay:3s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="210" font-size="14" fill="#1F2328"># Fast Layout Analysis of Born-Digital Documents with Projection Profiles</text></g>
+<g class="r" style="animation-delay:3.6s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="236" font-size="14" fill="#1F2328"></text></g>
+<g class="r" style="animation-delay:4.2s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="262" font-size="14" fill="#1F2328">Maria Kowalska, Jonas Becker and Li Wei —Institute for Document Engineering, Example University</text></g>
+<g class="r" style="animation-delay:4.8s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="288" font-size="14" fill="#1F2328"></text></g>
+<g class="r" style="animation-delay:5.4s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="314" font-size="14" fill="#1F2328">**Abstract.** Converting born-digital documents into structured text requires recovering the read…</text></g>
+<g class="r" style="animation-delay:6s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="340" font-size="14" fill="#1F2328"></text></g>
+<g class="r" style="animation-delay:6.6s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="366" font-size="14" fill="#1F2328">## 1. Introduction</text></g>
+<g class="r" style="animation-delay:7.2s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="392" font-size="14" fill="#1F2328"></text></g>
+<g class="r" style="animation-delay:7.8s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="418" font-size="14" fill="#1F2328">Documents are increasingly produced, exchanged and archived in fixed-layout formats. A fixed layo…</text></g>
+<g class="r" style="animation-delay:8.4s">
+<text x="24" y="444" font-size="14" fill="#1F2328"><tspan fill="#1A7F37" font-weight="700">$</tspan> </text>
+<rect class="cursor" x="40.8" y="431" width="8.4" height="17" fill="#1F2328"/>
+</g>
+</svg>

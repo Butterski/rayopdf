@@ -15,7 +15,9 @@ guides in `docs/guide/`, the benchmark summary and records, research and roadmap
 
 1. Never commit generated material: PDFs, downloaded data, corpora, images, or anything under
    `benchmark-output/`, except trained model dumps `eval/models/*.json` and `*.meta.json`,
-   written only by `eval/train/*.py` from pinned data with a fixed seed.
+   written only by `eval/train/*.py` from pinned data with a fixed seed, and the SVG assets
+   `docs/assets/readme/*.svg` and `docs/assets/branding/social-card.svg`, written only by
+   `tools/gen_readme_assets.py` from tracked text.
 
 2. Every own source file starts with an SPDX line: `# SPDX-License-Identifier: Apache-2.0` in
    Python, Dockerfile and shell files (after the shebang line where there is one), or
@@ -76,7 +78,10 @@ guides in `docs/guide/`, the benchmark summary and records, research and roadmap
 11. Generated tables (`src/text/*_data.cpp`, `src/layout/math_data.cpp`,
     `src/layout/model_data.cpp`) are written only by `tools/gen_*_tables.py`. After changing a
     generator or a model of `eval/models/`, regenerate, and check that every generated file
-    matches with `python3 tools/gen_<name>_tables.py --check`.
+    matches with `python3 tools/gen_<name>_tables.py --check`. The README's SVG assets are
+    written only by `tools/gen_readme_assets.py` (from `docs/benchmarks.md`, the README's sizes
+    table, the logo and `docs/assets/readme/demo.txt`); after changing one of those, regenerate
+    and check with `python3 tools/gen_readme_assets.py --check`.
 
 12. `README.md` keeps the H2 headings `Status`, `Usage` and `License`: `tools/package.py`
     (`README_SECTIONS`) copies them into the release archives and stops if one is missing. Each
@@ -93,9 +98,10 @@ guides in `docs/guide/`, the benchmark summary and records, research and roadmap
     in the README's Status section in the same commit. A release is the tag `v<VERSION>`
     (CONTRIBUTING.md § Versions and releases); agents create no tag and no release unless asked.
 
-15. `python3 tools/check_repo.py` checks rules 1, 2, 12 and 13, the fuzz targets' names and the
-    relative links of the documents; it finds nothing before a push (the Repository Hygiene
-    workflow runs it).
+15. `python3 tools/check_repo.py` checks rules 1, 2, 12 and 13, the fuzz targets' names, the
+    relative links of the documents and their relative HTML `src` and `srcset` attributes (each
+    must name a tracked file); it finds nothing before a push (the Repository Hygiene workflow
+    runs it, and `tools/gen_readme_assets.py --check` after it).
 
 16. GitHub Actions minutes are a monthly budget. The CI workflow runs rule 10's commands in the
     build image on pull requests, tags `v*`, once a night and by hand, never on pushes to master;

@@ -1,0 +1,22 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Written by tools/gen_readme_assets.py; do not edit. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" role="img" aria-labelledby="title">
+<title id="title">RayoPDF: PDF to Markdown in about a millisecond, from one small executable</title>
+<style>text{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}</style>
+<rect x="0.5" y="0.5" width="959" height="299" rx="20" fill="#161B22" stroke="#30363D"/>
+<svg x="48" y="44" width="196.82" height="212" viewBox="201 118 713 768">
+<path fill="#E6EDF3" fill-rule="evenodd" d="M269.0 142.8 268.1 159.0 267.9 369.0 225.0 431.0 344.7 506.0 333.0 504.2 231.0 479.8 229.7 480.0 229.7 482.0 238.8 517.0 240.0 518.0 356.8 562.0 259.0 572.0 292.5 646.0 296.4 658.0 296.9 790.0 298.0 790.5 476.1 634.0 398.0 633.5 396.8 633.0 398.0 631.8 559.0 537.7 799.0 402.9 799.9 401.0 800.0 328.0 799.0 326.6 639.0 326.6 638.0 154.3 631.0 156.6 536.0 244.3 387.0 244.4 382.0 241.2Z M324.5 372.0 328.0 372.5 332.0 375.5 338.0 377.5 352.0 385.5 354.0 385.5 418.0 417.5 431.5 436.0 432.5 439.0 357.0 430.5Z M605.5 372.0 607.5 372.0 574.0 430.5 536.0 434.5 535.0 435.5 527.0 435.5 526.0 436.5 519.0 436.5 518.0 437.5 511.0 437.5 502.0 439.5 498.5 439.0 514.0 417.5Z"/>
+<path fill="#E3241B" fill-rule="evenodd" d="M888.0 382.6 817.0 423.5 755.0 461.8 653.0 528.7 525.0 616.5 523.3 618.0 524.0 618.8 530.0 619.4 615.0 623.5 615.4 625.0 397.0 770.8 271.3 861.0 283.0 856.3 424.0 786.0 658.0 785.9 669.0 783.3 676.5 779.0 682.0 773.5 686.2 767.0 689.5 755.0 689.5 555.0 889.0 383.6 889.0 382.3Z"/>
+<path fill="#F6B7B2" fill-rule="evenodd" d="M661.0 160.0 660.0 161.0 660.1 277.0 662.5 287.0 668.8 297.0 676.0 303.3 688.0 308.3 799.5 308.0 798.3 301.0 793.3 293.0Z"/>
+<path fill="#FAB405" fill-rule="evenodd" d="M325.0 371.5 324.5 373.0 327.5 379.0 357.0 430.5 432.5 439.0 431.5 436.0 418.0 417.5Z M606.0 371.5 514.0 417.5 498.5 439.0 502.0 439.5 503.0 438.5 574.0 430.5 607.5 372.0Z"/>
+</svg>
+<text x="300" y="128" font-size="64" font-weight="700" fill="#E6EDF3">RayoPDF</text>
+<text x="300" y="172" font-size="24" font-weight="500" fill="#E6EDF3">PDF to Markdown in about a millisecond.</text>
+<text x="300" y="208" font-size="20" fill="#9198A1">One small executable. No GPU, no runtime, no models.</text>
+<rect x="300" y="234" width="142.84" height="36" rx="18" fill="#0D1117" stroke="#30363D"/>
+<text x="314" y="258" font-size="16" fill="#E6EDF3"><tspan font-weight="700" fill="#FF7B72">0.96 ms</tspan> a page</text>
+<rect x="454.84" y="234" width="155.67" height="36" rx="18" fill="#0D1117" stroke="#30363D"/>
+<text x="468.84" y="258" font-size="16" fill="#E6EDF3"><tspan font-weight="700" fill="#FF7B72">2.2 MB</tspan> download</text>
+<rect x="622.51" y="234" width="258.02" height="36" rx="18" fill="#0D1117" stroke="#30363D"/>
+<text x="636.51" y="258" font-size="16" fill="#E6EDF3"><tspan font-weight="700" fill="#FF7B72">0.944</tspan> on opendataloader-bench</text>
+</svg>

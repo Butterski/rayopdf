@@ -134,9 +134,10 @@ def fixed_time() -> int:
 
 
 def readme_excerpt(version: str, repository: str) -> bytes:
-    """The title, its lead line and README_SECTIONS of README.md, relative links made absolute:
-    Markdown links and HTML href attributes to the tagged file on the repository, HTML src
-    attributes (the mascot) to its raw bytes, so that the page shows them on PyPI too."""
+    """The head of README.md (banner, badges and introduction) and its README_SECTIONS, relative
+    links made absolute: Markdown links and HTML href attributes to the tagged file on the
+    repository, HTML src and srcset attributes (the banner's light and dark images) to its raw
+    bytes, so that the page shows them on PyPI too."""
     text = (REPO / "README.md").read_text(encoding="utf-8")
     parts = re.split(r"(?m)^(?=## )", text)
     head = parts[0]
@@ -165,11 +166,11 @@ def readme_excerpt(version: str, repository: str) -> bytes:
             return f'href="{repository}/blob/v{version}/{target}"'
         github = "https://github.com/"
         if repository.startswith(github):
-            return f'src="https://raw.githubusercontent.com/{repository[len(github):]}/v{version}/{target}"'
-        return f'src="{repository}/raw/v{version}/{target}"'
+            return f'{name}="https://raw.githubusercontent.com/{repository[len(github):]}/v{version}/{target}"'
+        return f'{name}="{repository}/raw/v{version}/{target}"'
 
     body = re.sub(r"(\]\s*)\(([^)\s]+)\)", absolute, body)
-    body = re.sub(r'\b(src|href)="([^"\s]+)"', attribute, body)
+    body = re.sub(r'\b(src|srcset|href)="([^"\s]+)"', attribute, body)
     note = f"\nThis is the README of the RayoPDF {version} release; the full one is at {repository}.\n"
     return (body.rstrip("\n") + "\n" + note).encode("utf-8")
 

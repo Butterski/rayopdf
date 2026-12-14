@@ -22,6 +22,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Repository rules (AGENTS.md)
         run: python3 -B tools/check_repo.py
+      - name: README assets match their generator
+        run: python3 -B tools/gen_readme_assets.py --check
       - name: Python syntax
         run: python3 -m py_compile tools/*.py tests/*.py $(git ls-files 'eval/*.py')
       - name: Host tools start

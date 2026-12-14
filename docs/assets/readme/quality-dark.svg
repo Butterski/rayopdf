@@ -1,0 +1,51 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Written by tools/gen_readme_assets.py; do not edit. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="420" viewBox="0 0 880 420" role="img" aria-labelledby="title">
+<title id="title">opendataloader-bench, overall score (higher is better)</title>
+<style>text{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}</style>
+<rect x="0.5" y="0.5" width="879" height="419" rx="14" fill="#161B22" stroke="#30363D"/>
+<text x="24" y="38" font-size="18" font-weight="700" fill="#E6EDF3">opendataloader-bench, overall score (higher is better)</text>
+<line x1="342" y1="60" x2="342" y2="364" stroke="#30363D"/>
+<text x="342" y="382" font-size="12" text-anchor="middle" fill="#9198A1">0</text>
+<line x1="431.6" y1="60" x2="431.6" y2="364" stroke="#30363D"/>
+<text x="431.6" y="382" font-size="12" text-anchor="middle" fill="#9198A1">0.2</text>
+<line x1="521.2" y1="60" x2="521.2" y2="364" stroke="#30363D"/>
+<text x="521.2" y="382" font-size="12" text-anchor="middle" fill="#9198A1">0.4</text>
+<line x1="610.8" y1="60" x2="610.8" y2="364" stroke="#30363D"/>
+<text x="610.8" y="382" font-size="12" text-anchor="middle" fill="#9198A1">0.6</text>
+<line x1="700.4" y1="60" x2="700.4" y2="364" stroke="#30363D"/>
+<text x="700.4" y="382" font-size="12" text-anchor="middle" fill="#9198A1">0.8</text>
+<line x1="790" y1="60" x2="790" y2="364" stroke="#30363D"/>
+<text x="790" y="382" font-size="12" text-anchor="middle" fill="#9198A1">1</text>
+<text x="330" y="83.3" font-size="13" font-weight="700" text-anchor="end" fill="#E6EDF3">RayoPDF 1.3.0, the benchmark's conventions</text>
+<rect x="342" y="69.8" width="422.91" height="18" rx="3" fill="#E3241B"/>
+<text x="770.91" y="83.3" font-size="13" font-weight="700" fill="#E6EDF3">0.944</text>
+<text x="330" y="112.9" font-size="13" text-anchor="end" fill="#E6EDF3">kordoc 4.24.66, OCR off</text>
+<rect x="342" y="99.4" width="420.67" height="18" rx="3" fill="#6E7681"/>
+<text x="768.67" y="112.9" font-size="13" fill="#E6EDF3">0.939</text>
+<text x="330" y="142.5" font-size="13" font-weight="700" text-anchor="end" fill="#E6EDF3">RayoPDF 1.3.0, default output</text>
+<rect x="342" y="129" width="410.82" height="18" rx="3" fill="#E3241B"/>
+<text x="758.82" y="142.5" font-size="13" font-weight="700" fill="#E6EDF3">0.917</text>
+<text x="330" y="172.1" font-size="13" text-anchor="end" fill="#E6EDF3">liteparse</text>
+<rect x="342" y="158.6" width="396.48" height="18" rx="3" fill="#6E7681"/>
+<text x="744.48" y="172.1" font-size="13" fill="#E6EDF3">0.885</text>
+<text x="330" y="201.7" font-size="13" text-anchor="end" fill="#E6EDF3">docling</text>
+<rect x="342" y="188.2" width="396.03" height="18" rx="3" fill="#6E7681"/>
+<text x="744.03" y="201.7" font-size="13" fill="#E6EDF3">0.884</text>
+<text x="330" y="231.3" font-size="13" text-anchor="end" fill="#E6EDF3">PyMuPDF</text>
+<rect x="342" y="217.8" width="387.97" height="18" rx="3" fill="#6E7681"/>
+<text x="735.97" y="231.3" font-size="13" fill="#E6EDF3">0.866</text>
+<text x="330" y="260.9" font-size="13" text-anchor="end" fill="#E6EDF3">opendataloader</text>
+<rect x="342" y="247.4" width="375.42" height="18" rx="3" fill="#6E7681"/>
+<text x="723.42" y="260.9" font-size="13" fill="#E6EDF3">0.838</text>
+<text x="330" y="290.5" font-size="13" text-anchor="end" fill="#E6EDF3">edgeparse</text>
+<rect x="342" y="277" width="375.42" height="18" rx="3" fill="#6E7681"/>
+<text x="723.42" y="290.5" font-size="13" fill="#E6EDF3">0.838</text>
+<text x="330" y="320.1" font-size="13" text-anchor="end" fill="#E6EDF3">pdftotext</text>
+<rect x="342" y="306.6" width="267.46" height="18" rx="3" fill="#6E7681"/>
+<text x="615.46" y="320.1" font-size="13" fill="#E6EDF3">0.597</text>
+<text x="330" y="349.7" font-size="13" text-anchor="end" fill="#E6EDF3">markitdown</text>
+<rect x="342" y="336.2" width="263.87" height="18" rx="3" fill="#6E7681"/>
+<text x="611.87" y="349.7" font-size="13" fill="#E6EDF3">0.589</text>
+<text x="24" y="404" font-size="12" fill="#9198A1">Source: docs/benchmarks.md</text>
+</svg>
