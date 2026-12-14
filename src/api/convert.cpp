@@ -60,6 +60,7 @@ Layout::ConvertOptions LayoutOptions(const Options& options) {
     out.figures = options.figures == Figures::Png ? Layout::FigureFormat::Png : Layout::FigureFormat::None;
     out.internalLinks =
         options.internalLinks == InternalLinks::Keep ? Layout::InternalLinks::Keep : Layout::InternalLinks::Drop;
+    out.hiddenText = options.hiddenText == HiddenText::Keep ? Layout::HiddenTextMode::Keep : Layout::HiddenTextMode::Drop;
     out.pageWorkers = options.workers;
     return out;
 }
@@ -146,6 +147,17 @@ void AppendCounters(std::string& out, const Layout::ConvertReport& r, const Docu
     AppendField(out, "unmapped_glyphs", r.unmappedGlyphs);
     AppendField(out, "guessed_glyphs", r.guessedGlyphs);
     AppendField(out, "hidden_glyphs", r.hiddenGlyphs);
+    // Drop mode only: keep mode's records are 1.3's.
+    if (r.hiddenTextReported) {
+        char buf[20];
+        out += ",\"hidden_text\":{\"background\":";
+        out.append(buf, std::to_chars(buf, buf + sizeof buf, r.hiddenBackground).ptr);
+        out += ",\"covered\":";
+        out.append(buf, std::to_chars(buf, buf + sizeof buf, r.hiddenCovered).ptr);
+        out += ",\"layer\":";
+        out.append(buf, std::to_chars(buf, buf + sizeof buf, r.hiddenLayer).ptr);
+        out.push_back('}');
+    }
     AppendField(out, "headings", static_cast<uint64_t>(r.headings));
     AppendField(out, "paragraphs", static_cast<uint64_t>(r.paragraphs));
     AppendField(out, "list_items", static_cast<uint64_t>(r.listItems));

@@ -3,6 +3,7 @@
 
 #include "common/batch.h"
 #include "layout/exact.h"
+#include "layout/hidden.h"
 #include "layout/interpreter.h"
 #include "layout/metadata.h"
 #include "layout/ocr.h"
@@ -124,7 +125,7 @@ bool InterpretShared(const Document& document, const ConvertOptions& options, in
             }
             InterpretPage(document, cache, first + static_cast<int>(slot), options.annotations,
                           conversion.links.empty() ? nullptr : &conversion.links[slot], conversion.pages[slot],
-                          stats[slot]);
+                          stats[slot], options.hiddenText);
             Measure(stats[slot], options.ocr.mode, slot, conversion);
         });
     }
@@ -174,6 +175,7 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
                                             ConvertReport& report) {
     markdown.clear();
     report = ConvertReport();
+    report.hiddenTextReported = options.hiddenText == HiddenTextMode::Drop;
     const int count = document.PageCount();
     const int first = std::max(1, options.firstPage);
     const int last = options.lastPage <= 0 ? count : std::min(count, options.lastPage);
@@ -200,13 +202,18 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
             const size_t slot = static_cast<size_t>(index - (first - 1));
             PageStats stats;
             InterpretPage(document, fonts, index, options.annotations,
-                          conversion->links.empty() ? nullptr : &conversion->links[slot], pages[slot], stats);
+                          conversion->links.empty() ? nullptr : &conversion->links[slot], pages[slot], stats,
+                          options.hiddenText);
             Measure(stats, options.ocr.mode, slot, *conversion);
             Tally(stats, report);
         }
     }
-    // The pages' content is read: its buffer (this thread's) goes back to the heap for what follows.
-    if (options.oneShot) Document::ReleasePageContent();
+    // The pages' content is read: its buffer and the hidden text's records (this thread's) go back
+    // to the heap for what follows.
+    if (options.oneShot) {
+        Document::ReleasePageContent();
+        ReleaseHiddenScratch();
+    }
     report.pages = static_cast<int>(pages.size());
     RecognisePages(document, fonts, options.ocr, options.annotations, pages, quality, conversion->routes, report,
                    !options.imageDirectory.empty());

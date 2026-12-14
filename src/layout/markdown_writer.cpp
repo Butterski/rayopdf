@@ -2989,6 +2989,23 @@ void AppendFrameBox(std::string& out, uint8_t dir, float x0, float y0, float x1,
     out.push_back(']');
 }
 
+// `,"hidden":[...]`: a page's runs of text left out as hidden (layout/hidden.h), each
+// {"reason","box","glyphs"}, never their text. Out of line: WriteJson's other code keeps its shape.
+RAYOPDF_NOINLINE void AppendHiddenRuns(std::string& out, const std::vector<HiddenRun>& runs) {
+    static constexpr const char* kReasons[] = {"background", "covered", "layer"};
+    out += ",\"hidden\":[";
+    for (size_t r = 0; r < runs.size(); ++r) {
+        out += r > 0 ? ",{\"reason\":\"" : "{\"reason\":\"";
+        out += kReasons[static_cast<size_t>(runs[r].reason)];
+        out += "\",";
+        AppendFrameBox(out, 0, runs[r].x0, runs[r].y0, runs[r].x1, runs[r].y1);
+        out += ",\"glyphs\":";
+        out += std::to_string(runs[r].glyphs);
+        out.push_back('}');
+    }
+    out.push_back(']');
+}
+
 bool IsAsciiPunct(char c) {
     return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') || (c >= '{' && c <= '~');
 }
@@ -3691,6 +3708,7 @@ void WriteJson(const std::vector<PageData>& pages, const BlockList& list, bool r
             }
             out.push_back(']');
         }
+        if (!pages[p].hiddenRuns.empty()) AppendHiddenRuns(out, pages[p].hiddenRuns);
         out.push_back('}');
     }
     out.push_back(']');

@@ -118,6 +118,7 @@ Options go after the output path, in any order:
 | Every table as a pipe table, spans flattened (readers without HTML) | `--tables=pipe` |
 | Keep running headers, footers and page numbers | `--furniture=keep` (default `drop`) |
 | Encrypted PDF | `--password=PW` |
+| Keep text a reader cannot see (white on white, covered by opaque paint) | `--hidden-text=keep` (default `drop`: left out, counted in the record's `hidden_text`, and listed as boxes in the JSON pages' `hidden`) |
 | Ignore the tags of a tagged PDF | `--no-structure` (layout analysis only) |
 | Links as plain text, no form-field values | `--annotations=none` (`links`: links only, without form-field values and FreeText notes) |
 | Re-read a PDF RayoMD made from Markdown | `--no-exact` (by default its embedded, verified Markdown source is written as it is) |
@@ -126,7 +127,8 @@ Options go after the output path, in any order:
 `--format=json`, `--page-markers` and `--front-matter` are not in releases before 0.2.0,
 `--plain`, `--tables`, `--furniture`, `--format=chunks` and `--format=inspect` not before
 0.3.0, `--json-detail`, `--format=text`, `--format=html`, `--chunk-overlap` and `--chunk-by` not
-before 1.2.0, and `--figures` and `--internal-links` not before 1.3.0: check `rayopdf --help`
+before 1.2.0, `--figures` and `--internal-links` not before 1.3.0, and `--hidden-text` not
+before 1.4.0 (older releases keep hidden text): check `rayopdf --help`
 lists them.
 `--front-matter` and `--page-markers` have no effect with `--format=json`, whose `metadata` and
 per-block `page` carry the same information.
@@ -183,7 +185,7 @@ rayopdf --convert paper.pdf paper.md --report
 ```
 
 ```json
-{"input":"paper.pdf","output":"paper.md","status":"ok","code":0,"pages":12,"bytes":48211,"ms":9.8,"pages_without_text":0,"glyphs":61234,"unmapped_glyphs":0,"guessed_glyphs":0,"hidden_glyphs":0,"headings":14,"paragraphs":131,"list_items":22,"code_blocks":0,"tables":3,"links":9,"footnotes":4,"images":5,"images_skipped":0,"images_mask_dropped":0,"header_footer_lines":24,"content_errors":0,"structure":"none","structure_elements":0,"exact":"none","ocr_pages_routed":0,"ocr_pages":0,"ocr_failures":0,"ocr_addon_missing":false,"ocr_broken_pages":0,"ocr_vector_text_pages":0,"ocr_glyph_fonts":0,"ocr_glyphs":0,"ocr_tables":0,"repaired":false,"encrypted":false,"broken_objects":0,"salvaged_streams":0,"failed_streams":0,"limit_hits":0}
+{"input":"paper.pdf","output":"paper.md","status":"ok","code":0,"pages":12,"bytes":48211,"ms":9.8,"pages_without_text":0,"glyphs":61234,"unmapped_glyphs":0,"guessed_glyphs":0,"hidden_glyphs":0,"hidden_text":{"background":0,"covered":0,"layer":0},"headings":14,"paragraphs":131,"list_items":22,"code_blocks":0,"tables":3,"links":9,"footnotes":4,"images":5,"images_skipped":0,"images_mask_dropped":0,"header_footer_lines":24,"content_errors":0,"structure":"none","structure_elements":0,"exact":"none","ocr_pages_routed":0,"ocr_pages":0,"ocr_failures":0,"ocr_addon_missing":false,"ocr_broken_pages":0,"ocr_vector_text_pages":0,"ocr_glyph_fonts":0,"ocr_glyphs":0,"ocr_tables":0,"repaired":false,"encrypted":false,"broken_objects":0,"salvaged_streams":0,"failed_streams":0,"limit_hits":0}
 ```
 
 Check `status` is `"ok"` (`"error"`: `error` says why) and `pages` is plausible, then:

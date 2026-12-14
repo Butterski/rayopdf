@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Core tests of src/api, the C++ API of include/rayopdf/rayopdf.h (codes 1950-1999), and the
-// --annotations flag (2626).
+// --annotations (2626) and --hidden-text (3090) flags.
 #include "check.h"
 #include "pdf_builder.h"
 #include "test_files.h"
@@ -159,6 +159,21 @@ void TestAnnotationsFlag() {
                   2626);
 }
 
+void TestHiddenTextFlag() {
+    // --hidden-text=drop|keep, drop by default; anything else is invalid.
+    Api::DocumentOptions options;
+    std::string error;
+    const auto parse = [&](const char* arg) { return Api::ParseDocumentFlag(arg, options, error); };
+    using Layout::HiddenTextMode;
+    RAYOPDF_CHECK(options.convert.hiddenText == HiddenTextMode::Drop && parse("--hidden-text=keep") == Api::FlagStatus::Taken &&
+                      options.convert.hiddenText == HiddenTextMode::Keep &&
+                      parse("--hidden-text=drop") == Api::FlagStatus::Taken &&
+                      options.convert.hiddenText == HiddenTextMode::Drop &&
+                      parse("--hidden-text=maybe") == Api::FlagStatus::Invalid &&
+                      error.find("--hidden-text takes drop or keep") != std::string::npos,
+                  3090);
+}
+
 } // namespace
 
 int main() {
@@ -169,5 +184,6 @@ int main() {
     TestUnwritableImages();
     TestNumericLocale();
     TestAnnotationsFlag();
+    TestHiddenTextFlag();
     return 0;
 }

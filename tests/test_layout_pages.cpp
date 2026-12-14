@@ -46,7 +46,9 @@ bool SameReport(const Layout::ConvertReport& a, const Layout::ConvertReport& b) 
            a.listItems == b.listItems && a.codeBlocks == b.codeBlocks && a.tables == b.tables &&
            a.links == b.links && a.footnotes == b.footnotes && a.headerFooterLines == b.headerFooterLines &&
            a.contentErrors == b.contentErrors && a.structure == b.structure && a.exact == b.exact &&
-           a.ocrBrokenPages == b.ocrBrokenPages && a.ocrVectorTextPages == b.ocrVectorTextPages;
+           a.ocrBrokenPages == b.ocrBrokenPages && a.ocrVectorTextPages == b.ocrVectorTextPages &&
+           a.hiddenBackground == b.hiddenBackground && a.hiddenCovered == b.hiddenCovered &&
+           a.hiddenLayer == b.hiddenLayer && a.hiddenTextReported == b.hiddenTextReported;
 }
 
 // Page `index`'s content, copied (PageContent's view lasts until the thread's next call).

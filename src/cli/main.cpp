@@ -3,7 +3,7 @@
 //
 //   rayopdf --convert IN.pdf OUT.md [--images=DIR|none] [--password=PW] [--pages=A-B]
 //                                   [--no-exact] [--annotations=all|links|none] [--no-structure] [--ocr=auto|off|force]
-//                                   [--ocr-addon=PATH] [--report] [--math=unicode|latex] [--workers=N]
+//                                   [--hidden-text=drop|keep] [--ocr-addon=PATH] [--report] [--math=unicode|latex] [--workers=N]
 //                                   [--format=markdown|json|chunks|inspect|text|html] [--chunk-chars=N]
 //                                   [--chunk-overlap=N] [--chunk-by=size|page] [--json-detail=blocks|lines|words]
 //                                   [--page-markers] [--front-matter] [--furniture=drop|keep] [--plain]
@@ -131,6 +131,9 @@ void PrintUsage(std::FILE* out) {
         "                     text of form fields (check boxes as task items) and FreeText\n"
         "                     annotations is read as the page's; links: links only;\n"
         "                     none: no annotation read (also --no-annotations)\n"
+        "  --hidden-text=MODE drop (default): leave out text a reader cannot see (in the\n"
+        "                     colour of what is under it, or covered by opaque paint);\n"
+        "                     keep: read it\n"
         "  --no-structure     ignore the structure tree of a tagged PDF (layout analysis only)\n"
         "  --math=MODE        unicode (default): formulas as Unicode text, scripts as Unicode\n"
         "                     superscripts and subscripts or else <sup>/<sub>;\n"

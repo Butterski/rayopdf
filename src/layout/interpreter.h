@@ -30,6 +30,11 @@
 // (Highlight, Underline, StrikeOut, Squiggly, Text and FreeText; not Hidden or NoView) are also
 // kept as data (PageData::markups): at most kMaxMarkupsPerPage, kMaxMarkupBoxes quads each, their
 // /Contents cut at kMaxMarkupTextBytes.
+//
+// With HiddenTextMode::Drop the page's paints and the fill colour of its glyphs are recorded and,
+// once its annotations are read, its hidden text is flagged (layout/hidden.h): the fill colour
+// operators g, rg, k, cs, sc and scn, the opacity of /ca, /BM and /SMask and the shape of the clip
+// are followed for it. Keep mode reads the file as 1.3 did.
 #pragma once
 
 #include "layout/page.h"
@@ -91,9 +96,11 @@ struct PageStats {
 // Interprets page `index` (0-based) of `document` into `page` (cleared first), with its
 // annotations as `annotations` asks. `links` (the JSON output's or internal links', else null),
 // cleared first, also gets the page's link annotations, URI and GoTo (none when `annotations` is
-// None).
+// None). `hidden` Drop flags the page's hidden text (the conversion's mode); glyph-shape recovery,
+// figures and tests read pages with Keep.
 void InterpretPage(const Document& document, Text::FontCache& fonts, int index, AnnotationMode annotations,
-                   std::vector<PageLink>* links, PageData& page, PageStats& stats);
+                   std::vector<PageLink>* links, PageData& page, PageStats& stats,
+                   HiddenTextMode hidden = HiddenTextMode::Keep);
 
 // The pages the GoTo links of `links` (one list a page) lead to, through the document's
 // destinations (an explicit destination, or one named in the catalog's /Dests or /Names /Dests;

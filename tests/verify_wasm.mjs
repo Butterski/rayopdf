@@ -129,7 +129,15 @@ try {
     result.images.get("p1-1.png")?.[1] === 0x50, `figures png: one image in the Map: ${[...result.images.keys()]}`);
   result = await rayopdf.convert(plotPdf, { images: true });
   check(result.images.size === 0 && !result.text.includes("]("), "no figure by default");
+  const whitePdf = onePagePdf("", false,
+    "BT /F1 12 Tf 72 700 Td (Seen by readers) Tj ET 1 g BT /F1 12 Tf 72 650 Td (Hidden from readers) Tj ET");
+  result = await rayopdf.convert(whitePdf);
+  check(result.text.includes("Seen by readers") && !result.text.includes("Hidden"),
+    `white text left out by default: ${JSON.stringify(result.text)}`);
+  result = await rayopdf.convert(whitePdf, { hiddenText: "keep" });
+  check(result.text.includes("Hidden from readers"), `hiddenText keep reads it: ${JSON.stringify(result.text)}`);
   for (const [input, options, status, what] of [
+    [whitePdf, { hiddenText: "maybe" }, 2, "a bad hiddenText value"],
     [new TextEncoder().encode("not a pdf"), {}, 10, "corrupt input"],
     [pdf, { figures: "svg" }, 2, "a bad figures value"],
     [pdf, { math: "tex" }, 2, "a bad option"],

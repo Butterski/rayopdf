@@ -126,6 +126,9 @@ struct ConvertOptions {
     JsonDetail jsonDetail = JsonDetail::Blocks;
     // GoTo links as links to anchors at their targets (InternalLinks::Keep).
     InternalLinks internalLinks = InternalLinks::Drop;
+    // Text a reader cannot see (layout/hidden.h): left out and counted (Drop), or read as 1.3 read
+    // it (Keep).
+    HiddenTextMode hiddenText = HiddenTextMode::Drop;
     // Threads for the page-local stages of a document of several pages (roadmap D4): the pages are
     // interpreted, and their lines built, on up to this many threads; 0 is one per CPU the process
     // may run on, at most kDefaultPageWorkers, each started only once the pages read so far are
@@ -185,6 +188,11 @@ struct ConvertReport {
     uint64_t unmappedGlyphs = 0;     // codes with no Unicode text
     uint64_t guessedGlyphs = 0;      // codes whose text is a guess (UnicodeSource::Guess)
     uint64_t hiddenGlyphs = 0;       // codes dropped as invisible duplicates or clipped away
+    // Text left out as hidden (HiddenTextMode::Drop): glyphs whose colour is that of what lies under
+    // them, glyphs an opaque fill covers, glyphs in optional content that is off. `--report` writes
+    // them as "hidden_text" when hiddenTextReported (drop mode).
+    uint64_t hiddenBackground = 0, hiddenCovered = 0, hiddenLayer = 0;
+    bool hiddenTextReported = false;
     int headings = 0;
     int paragraphs = 0;
     int listItems = 0;

@@ -302,6 +302,7 @@ Also use the actual **space glyphs in the stream**:
   Motivation: indirect prompt injection via white-on-white text or hidden OCGs.
 - MuPDF option `clip`: drop fully clipped text ([mupdf-opts]).
 - White text: compare the fill colour against the topmost filled rect, shading or image under the glyph box (the event list from §2 holds paint order). With no fill under it, compare against white paper.
+- Status (1.4, 2026-12-14): implemented and on by default (`--hidden-text=drop`). Text in the colour of an opaque filled rectangle under it, or of white paper, and text covered by an opaque filled rectangle drawn later are dropped and counted; shadings and images never decide, and a hidden copy of visible text at the same place stays. Off optional-content layers follow in 1.4's next step. `--hidden-text=keep` restores 1.3.
 
 ### 4.4 Ligatures, diacritics, hyphenation, scripts
 - **Ligatures**:

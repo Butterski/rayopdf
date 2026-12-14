@@ -46,6 +46,8 @@ export interface ConvertOptions {
   structure?: boolean;
   /** Annotations: true or "all" (default; links become Markdown links, and the text of form fields and FreeText annotations is read), "links" (links only), false or "none" (no annotation read). */
   annotations?: boolean | "all" | "links" | "none";
+  /** Hidden text: "drop" (default; text a reader cannot see, in the colour of what is under it or covered by opaque paint, is left out and counted in the report) or "keep" (read it). */
+  hiddenText?: "drop" | "keep";
   /** Write a verified RayoMD source payload as it is (default true). */
   exact?: boolean;
 }
@@ -166,6 +168,9 @@ export interface JsonDocument {
     label?: string;
     links?: ({ box: [number, number, number, number]; uri: string } |
              { box: [number, number, number, number]; page: number | null })[];
+    /** Only when text a reader cannot see was left out (--hidden-text=drop, the default): runs of
+     *  hidden glyphs, at most 256 a page, boxed as links are. The hidden text itself is never written. */
+    hidden?: { reason: "background" | "covered" | "layer"; box: [number, number, number, number]; glyphs: number }[];
   }[];
   /** Only when the PDF has bookmarks; page null when the destination leads to none. */
   outline?: { level: number; title: string; page: number | null }[];

@@ -65,6 +65,7 @@ latex = rayopdf.convert("paper.pdf", math="latex", pages="1-3").text
 | `json_detail` | `"blocks"` | `"blocks"`, `"lines"`, `"words"`: with `format="json"`, each block's lines, or lines and words, too |
 | `structure`, `exact` | `True` | `False` is `--no-structure`, `--no-exact` |
 | `annotations` | `True` | `True` or `"all"`, `"links"`, `False` or `"none"`: `--annotations` (form fields and FreeText annotations as text, links only, none) |
+| `hidden_text` | `"drop"` | `"drop"`, `"keep"`: `--hidden-text` (text a reader cannot see left out, or read) |
 | `ocr` | `"off"` | `"off"`, `"auto"`, `"force"`: the [OCR add-on](ocr.md), found as the command line finds it |
 | `ocr_addon` | `None` | the add-on's path |
 | `workers` | 1 | page threads, 1 to 64 |

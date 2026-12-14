@@ -182,7 +182,7 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
             figures: str = "none",
             chunk_chars: Optional[int] = None, chunk_overlap: int = 0, chunk_by: str = "size",
             json_detail: str = "blocks", internal_links: str = "drop", structure: bool = True,
-            annotations: Union[bool, str] = True, exact: bool = True, ocr: str = "off",
+            annotations: Union[bool, str] = True, hidden_text: str = "drop", exact: bool = True, ocr: str = "off",
             ocr_addon: Union[None, str, os.PathLike] = None, workers: int = 1) -> Result:
     """Converts a PDF (a path, or its bytes) as `rayopdf --convert` does.
 
@@ -204,7 +204,8 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
     take ("" for NAME alone), with images only;
     pages: 3, "2-5", (2, None); workers: page threads, 1 to 64; annotations: True or "all" (links,
     and the text of form fields and FreeText annotations), "links" (links only), False or "none"
-    (no annotation read).
+    (no annotation read); hidden_text: drop or keep (text a reader cannot see, in the colour of
+    what is under it or covered by opaque paint, left out and counted in the report, or read).
     Raises a RayoPdfError subclass when the conversion fails.
     """
     if isinstance(source, (bytes, bytearray, memoryview)):
@@ -237,6 +238,8 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
         args.append(f"--ocr-addon={os.fspath(ocr_addon)}")
     if annotations is not True:
         args.append("--annotations=none" if annotations is False else f"--annotations={annotations}")
+    if hidden_text != "drop":
+        args.append(f"--hidden-text={hidden_text}")
     for flag, on in (("--page-markers", page_markers), ("--front-matter", front_matter), ("--plain", plain),
                      ("--no-structure", not structure), ("--no-exact", not exact)):
         if on:

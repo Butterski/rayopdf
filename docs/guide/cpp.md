@@ -46,7 +46,8 @@ g++ -std=c++17 example.cpp -Iinclude lib/librayopdf.a -pthread -o example
   `annotations` false is `none`), `structure`, `exact`, `pageMarkers`, `frontMatter`,
   `furniture`, `plain`, `tables`, `quotes`, `smallCaps`, `figureText`, `figures` (`None`, `Png`),
   `chunkChars`, `chunkOverlap`, `chunkBy` (`Size`, `Page`), `jsonDetail` (`Blocks`, `Lines`,
-  `Words`), `internalLinks` (`Drop`, `Keep`), `imageDirectory` and `imageLinkPrefix` (no images
+  `Words`), `internalLinks` (`Drop`, `Keep`), `hiddenText` (`Drop`, the default, or `Keep`:
+  `--hidden-text`), `imageDirectory` and `imageLinkPrefix` (no images
   when the directory is empty) and `workers` (page threads; 0 is automatic). The header documents
   each one.
 - `Result` holds the `status` (the command line's exit code), the `error`, the `pages` converted

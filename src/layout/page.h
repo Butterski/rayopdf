@@ -150,6 +150,22 @@ static_assert(sizeof(void*) != 8 || sizeof(ImageBox) == 176, "ImageBox::figure t
 // (Links, 1.1's reading), or nothing (None).
 enum class AnnotationMode : uint8_t { All, Links, None };
 
+// Text a reader cannot see (--hidden-text, layout/hidden.h): left out of the text and counted
+// (Drop, the default), or read as any other text (Keep, 1.3's reading).
+enum class HiddenTextMode : uint8_t { Drop, Keep };
+
+// Why glyphs were left out as hidden: the colour of what is painted under them (white paper
+// included), an opaque fill painted over them, or optional content that is off.
+enum class HiddenReason : uint8_t { Background, Covered, Layer };
+
+// Consecutive glyphs left out for one reason: their boxes' union on the upright page and their
+// count (PageData::hiddenRuns, the JSON output's pages[].hidden).
+struct HiddenRun {
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    uint32_t glyphs = 0;
+    HiddenReason reason = HiddenReason::Background;
+};
+
 // The glyphs one annotation drew: PageData::glyphs[first, end), within the page's annotation
 // glyphs; `object` its object number (0 for a direct dictionary), which an OBJR item names.
 struct AnnotationText {
@@ -360,6 +376,10 @@ struct PageData {
     std::vector<Table> tables;          // built by DetectTables
     std::vector<TableCell> tableCells;
     FigureStrokes figureStrokes;        // kept by the first search for figure regions
+    // Text left out as hidden (HiddenTextMode::Drop, layout/hidden.h): glyphs by reason, and their
+    // runs, at most kMaxHiddenRunsPerPage. Last, so that every other member keeps its place.
+    uint32_t hiddenBackground = 0, hiddenCovered = 0, hiddenLayer = 0;
+    std::vector<HiddenRun> hiddenRuns;
 
     std::string_view GlyphText(const Glyph& g) const { return std::string_view(text).substr(g.text, g.textLength); }
     std::string_view LinkUri(const LinkArea& l) const { return std::string_view(text).substr(l.uri, l.uriLength); }
@@ -409,6 +429,8 @@ struct PageData {
         annotationTexts.clear();
         markups.clear();
         markupBoxes.clear();
+        hiddenBackground = hiddenCovered = hiddenLayer = 0;
+        hiddenRuns.clear();
     }
 };
 

@@ -61,6 +61,20 @@ def make_pdf(*texts: str, image: bool = False) -> bytes:
     return pdf_file(objects)
 
 
+def white_text_pdf() -> bytes:
+    """One page: "Seen by readers" in black over "Hidden from readers" in white on bare paper."""
+    content = zlib.compress(b"BT /F1 12 Tf 72 700 Td (Seen by readers) Tj ET"
+                            b" 1 g BT /F1 12 Tf 72 650 Td (Hidden from readers) Tj ET")
+    return pdf_file([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >>"
+        b" /Contents 4 0 R >>",
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ])
+
+
 def separator_pdf(code_point: int) -> bytes:
     """A one-page PDF whose Helvetica maps the code of "|" to `code_point` through a ToUnicode
     CMap, showing "Left|Right"."""
@@ -476,6 +490,15 @@ def main() -> int:
             check(False, "internal_links='yes' raises UsageError")
         except rayopdf.UsageError as error:
             check(error.status == 2 and "--internal-links" in str(error), "a bad internal_links is a usage error")
+        white = white_text_pdf()
+        text = rayopdf.convert(white).text
+        check("Seen by readers" in text and "Hidden" not in text, "white text is left out by default")
+        check("Hidden from readers" in rayopdf.convert(white, hidden_text="keep").text, "hidden_text=keep reads it")
+        try:
+            rayopdf.convert(white, hidden_text="maybe")
+            check(False, "hidden_text='maybe' raises UsageError")
+        except rayopdf.UsageError as error:
+            check(error.status == 2 and "--hidden-text" in str(error), "a bad hidden_text is a usage error")
         result = rayopdf.convert(pdf_path, format="chunks", chunk_chars=256, plain=True, quotes="ascii",
                                  small_caps="keep", figure_text="drop", tables="pipe-latex", pages=(1, None))
         check(isinstance(result.data, list) and len(result.data) == 1 and

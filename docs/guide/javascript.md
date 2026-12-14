@@ -58,6 +58,7 @@ console.log((await convert(new Uint8Array(readFileSync("paper.pdf")))).text)'
 | `jsonDetail` | `"blocks"` (default), `"lines"`, `"words"`: with `format: "json"`, each block's lines, or lines and words, too |
 | `structure`, `exact` | `true` (default); `false` is `--no-structure`, `--no-exact` |
 | `annotations` | `true` or `"all"` (default), `"links"`, `false` or `"none"`: `--annotations` (form fields and FreeText annotations as text, links only, none) |
+| `hiddenText` | `"drop"` (default), `"keep"`: `--hidden-text` (text a reader cannot see left out, or read) |
 | `ocr` | `"off"` (default), `"auto"`, `"force"`: WebAssembly finds no OCR add-on, so `"auto"` and `"force"` change nothing |
 
 The [command-line guide](cli.md#options) explains each option, and

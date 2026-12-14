@@ -457,6 +457,12 @@ Source: [algorithms §6.10](../research/algorithms.md#610-tagged-pdf-as-the-prim
   Python package's `images=True` writes into a temporary folder and returns the files in
   `Result.images`, keyed by their link target; the loaders' `describe_image=` writes a
   description as each image's alt text.
+- Text a reader cannot see (decided 2026-12-14 for 1.4) is dropped by default: text in the
+  colour of what is painted under it, text covered by opaque paint drawn after it, and (from
+  step 1.3 of the 1.4 plan) text in optional-content layers that are off. It is never written,
+  as it may be an injected prompt or a failed redaction; the report record counts it in
+  `hidden_text` and the JSON pages list its boxes in `hidden`. `--hidden-text=keep` restores
+  1.3's behaviour and bytes.
 
 ### D7 Command line
 
@@ -468,6 +474,7 @@ rayopdf --convert IN.pdf OUT.md [--images=DIR|none] [--password=PW] [--pages=A-B
         [--chunk-by=size|page] [--json-detail=blocks|lines|words]
         [--page-markers] [--front-matter] [--figures=none|png] [--internal-links=drop|keep]
         [--furniture=drop|keep] [--plain] [--tables=auto|html|pipe|pipe-latex]
+        [--hidden-text=drop|keep]
 rayopdf --batch IN-FOLDER OUT-FOLDER [options] [--recursive] [--skip-unchanged] [--report[=FILE]]
         [--workers=N]
 rayopdf --serve --json [options] [--workers=N]
@@ -476,6 +483,9 @@ rayopdf --version | --help
 rayopdf --bench IN.pdf TMPDIR N [options]       (developer option, performance.md)
 rayopdf --features edge-rows IN.pdf OUT.jsonl [options]   (developer option, eval/train/)
 ```
+
+`--hidden-text=drop|keep` (2026-12-14, for 1.4): `drop`, the default, leaves out text a reader
+cannot see (D6); `keep` gives 1.3's outputs and records byte for byte. A bad value exits 2.
 
 IN.pdf `-` (2026-11-27) reads the PDF from standard input, to its end (at most 4 GiB; a failed
 read is exit code 3, not the end of the input), for `--convert` and `--inspect`; messages name it

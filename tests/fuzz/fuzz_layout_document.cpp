@@ -10,7 +10,7 @@
 // script, or plain text (--format=text), empty or ending in a line break or a form feed; Markdown
 // with the output options
 // --plain, --tables=html, --tables=pipe or --tables=pipe-latex (by the size again),
-// --furniture=keep, --quotes=ascii, --small-caps=keep and --figure-text=drop;
+// --furniture=keep, --quotes=ascii, --small-caps=keep, --figure-text=drop and --hidden-text=keep;
 // or Markdown with a feature sink (`rayopdf --features`) counting the edge rows, which must be
 // the same Markdown. The JSON, chunks and inspector, HTML or text conversions take
 // --internal-links=keep when the input's last byte is odd.
@@ -79,6 +79,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         options.quotes = RayoPdf::Layout::Quotes::Ascii;
         options.smallCaps = RayoPdf::Layout::SmallCaps::Keep;
         options.figureText = RayoPdf::Layout::FigureText::Drop;
+        options.hiddenText = RayoPdf::Layout::HiddenTextMode::Keep;
         RayoPdf::Layout::Convert(*document, options, out, report);
         break;
     default: {

@@ -37,6 +37,9 @@ std::string Record(const Layout::ConvertReport& r, const DocumentReport& d) {
     Field(out, "unmapped_glyphs", r.unmappedGlyphs);
     Field(out, "guessed_glyphs", r.guessedGlyphs);
     Field(out, "hidden_glyphs", r.hiddenGlyphs);
+    Field(out, "hidden_background", r.hiddenBackground);
+    Field(out, "hidden_covered", r.hiddenCovered);
+    Field(out, "hidden_layer", r.hiddenLayer);
     Field(out, "headings", static_cast<uint64_t>(r.headings));
     Field(out, "paragraphs", static_cast<uint64_t>(r.paragraphs));
     Field(out, "list_items", static_cast<uint64_t>(r.listItems));

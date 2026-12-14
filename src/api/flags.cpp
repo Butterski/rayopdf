@@ -249,6 +249,16 @@ FlagStatus ParseDocumentFlag(std::string_view arg, DocumentOptions& options, std
             error = "--internal-links takes drop or keep: " + std::string(mode);
             return FlagStatus::Invalid;
         }
+    } else if (StartsWith(arg, "--hidden-text=")) {
+        const std::string_view mode = arg.substr(14);
+        if (mode == "drop") {
+            options.convert.hiddenText = Layout::HiddenTextMode::Drop;
+        } else if (mode == "keep") {
+            options.convert.hiddenText = Layout::HiddenTextMode::Keep;
+        } else {
+            error = "--hidden-text takes drop or keep: " + std::string(mode);
+            return FlagStatus::Invalid;
+        }
     } else {
         return FlagStatus::Unknown;
     }

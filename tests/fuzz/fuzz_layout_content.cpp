@@ -6,7 +6,10 @@
 // as page text: appearances that are that form (directly and through a state dictionary), a
 // comb field, a check box, and a choice field whose value and /DA are the input's first bytes (a
 // synthesized appearance); and a highlight over the page whose comment, author and date are those
-// bytes, written as JSON (the text its quads cover).
+// bytes, written as JSON (the text its quads cover). On the page, the input sits between the paint
+// the hidden-text tests read (layout/hidden.h): fill colours set by rg and by cs and sc in a
+// /ColorSpace resource, an opaque rectangle under it, and one over it with a shading; the page is
+// converted again with --hidden-text=keep.
 #include "../pdf_builder.h"
 
 #include "layout/convert.h"
@@ -32,12 +35,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         "/ExtGState << /G1 << /ca 0 /Font [" + std::to_string(b.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>")) +
         " 0 R 9] >> >> "
         "/Properties << /P1 << /MCID 3 /ActualText (alt) >> >> "
+        "/ColorSpace << /CS1 [/CalRGB << /WhitePoint [0.9505 1 1.089] >>] >> "
+        "/Shading << /Sh1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 600 0] /Function << /FunctionType 2 "
+        "/Domain [0 1] /C0 [0 0 0] /C1 [1 1 1] /N 1 >> >> >> "
         "/XObject << /X1 " + std::to_string(form) + " 0 R >> >>";
     const std::string stream(content);
     std::string formBody = "<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Matrix [1 0 0 1 5 5] /Resources " +
                            resources + " /Length " + std::to_string(stream.size()) + " >>\nstream\n" + stream + "\nendstream";
     b.Set(form, formBody);
-    const int contents = b.AddStream("", stream);
+    const int contents = b.AddStream("", "0.2 0.4 0.6 rg 20 20 500 700 re f /CS1 cs 0.9 0.9 0.9 sc\n" + stream +
+                                             "\nq 1 g 30 30 200 200 re f 0 0 0 rg /Sh1 sh Q");
     // The input's first bytes as a PDF hex string.
     std::string hex = "<";
     for (size_t i = 0; i < size && i < 64; ++i) {
@@ -73,5 +80,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     RayoPdf::Layout::ConvertOptions json;
     json.format = RayoPdf::Layout::OutputFormat::Json;
     RayoPdf::Layout::Convert(*document, json, markdown, report);
+    RayoPdf::Layout::ConvertOptions keep;
+    keep.hiddenText = RayoPdf::Layout::HiddenTextMode::Keep;
+    RayoPdf::Layout::Convert(*document, keep, markdown, report);
     return 0;
 }

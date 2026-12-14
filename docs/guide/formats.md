@@ -67,6 +67,9 @@ is left out without a comment, and only counted there:
 
 - hidden text under visible text (an invisible duplicate, or text clipped away), in
   `hidden_glyphs`;
+- text a reader cannot see (in the colour of what is under it, or covered by opaque paint),
+  left out by default, in `hidden_text` and in the JSON pages' `hidden`; `--hidden-text=keep`
+  reads it;
 - glyphs the fonts map to no text, in `unmapped_glyphs` (a page made mostly of them gets the
   comment above);
 - what the safety limits a hostile or extreme file reaches leave out, in `limit_hits`: past a
@@ -132,7 +135,7 @@ Top level:
 | `schema` | `1`. A later schema that changes a field's meaning gets a new number. |
 | `repaired` | `true` when the file was damaged and repaired (text may be missing). |
 | `metadata` | The document information fields that are not empty: `title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified`, and `language` (the PDF's natural language, such as `en-GB`). Dates are `YYYY-MM-DDTHH:MM:SS` with `Z` or `±HH:MM` when the PDF gives an offset; a date that does not parse stays as the PDF wrote it. |
-| `pages` | One object a converted page: `page` (its number in the file, from 1), `width` and `height` in points, `label` when the PDF has page labels: the number printed on the page as the PDF defines it (`iv`, `A-7`, `Index`), and `links` when the page has link annotations: one object a link in the page's order, its `box` (`[x0,y0,x1,y1]`, as in `boxes`) and either `uri` (a web link) or `page` (an internal link: the page it leads to, also outside `--pages`; `null` when it leads to none). `--annotations=none` reads no links. |
+| `pages` | One object a converted page: `page` (its number in the file, from 1), `width` and `height` in points, `label` when the PDF has page labels: the number printed on the page as the PDF defines it (`iv`, `A-7`, `Index`), and `links` when the page has link annotations: one object a link in the page's order, its `box` (`[x0,y0,x1,y1]`, as in `boxes`) and either `uri` (a web link) or `page` (an internal link: the page it leads to, also outside `--pages`; `null` when it leads to none). `--annotations=none` reads no links. `hidden` when text a reader cannot see was left out on the page (`--hidden-text=drop`, the default): one object a run of hidden glyphs, at most 256 a page, with `reason` (`background`, `covered` or `layer`), `box` (`[x0,y0,x1,y1]`, as the links' boxes) and `glyphs` (how many). The hidden text itself is never written. |
 | `outline` | Only when the PDF has an outline (bookmarks): one `{"level","title","page"}` an entry, depth first, `level` 1 for the top level, `page` the page its destination leads to (`null` when it leads to none). Entries outside `--pages` are listed too. |
 | `fields` | Only when the PDF has form fields with a widget on a converted page, and only with `--annotations=all` (the default): one object a field, in the order of the form's field tree: `name` (its full name, the partial names joined with `.`), `type` (`text`, `checkbox`, `radio`, `choice`, `signature`, `button`), `value` (`null` when it has none, and always for passwords, signatures and pushbuttons; a check box's `true` or `false`; a radio group's chosen option; a choice field's selection, a list when several are selected), `page` and `box` (`[x0,y0,x1,y1]`, its first widget on a converted page), `read_only` and `required`. |
 | `annotations` | Only when a converted page has markup annotations shown on screen, and only with `--annotations=all` (the default): one object an annotation, page by page in the page's order: `page`, `type` (`highlight`, `underline`, `strikeout`, `squiggly`, `note` for a comment or `freetext`), `boxes` (`[[x0,y0,x1,y1],...]`, each quad's bounding box, or its rectangle when it has no quads), `contents` (its comment), `author`, `date` (as `metadata`'s dates) and, for the four text markups, `text`: the page's text whose glyph centres fall in its boxes, in reading order (`null` past a document-wide work budget that only hostile files reach, counted in `limit_hits`). A value the annotation lacks is `null`. These annotations do not change the Markdown. |
@@ -302,7 +305,7 @@ rayopdf --convert paper.pdf paper.md --report
 ```
 
 ```json
-{"input":"paper.pdf","output":"paper.md","status":"ok","code":0,"pages":12,"bytes":48211,"ms":9.8,"pages_without_text":0,"glyphs":61234,"unmapped_glyphs":0,...,"exact":"none","ocr_pages_routed":0,"ocr_pages":0,"ocr_failures":0,"ocr_addon_missing":false,...,"repaired":false,"limit_hits":0}
+{"input":"paper.pdf","output":"paper.md","status":"ok","code":0,"pages":12,"bytes":48211,"ms":9.8,"pages_without_text":0,"glyphs":61234,"unmapped_glyphs":0,"hidden_glyphs":0,"hidden_text":{"background":0,"covered":0,"layer":0},...,"exact":"none","ocr_pages_routed":0,"ocr_pages":0,"ocr_failures":0,"ocr_addon_missing":false,...,"repaired":false,"limit_hits":0}
 ```
 
 It starts with `input`, `output`, `status` (`ok`, `skipped` or `error`), `code` (the exit code
@@ -314,6 +317,7 @@ that follow explain the output:
 | `pages_without_text` | Pages without a text layer. Each has a comment in the output; install the [OCR add-on](ocr.md). `ocr_addon_missing` is `true` when the add-on was needed and not found. |
 | `ocr_pages_routed`, `ocr_pages`, `ocr_failures`, `ocr_tables` | Pages sent to the OCR add-on, pages it read, pages it failed on, and images it read as tables. |
 | `glyphs`, `unmapped_glyphs` | Glyphs on the pages, and glyphs whose font maps them to no text. Many unmapped glyphs mean missing or wrong text; the add-on reads their shapes. |
+| `hidden_text` | Only with `--hidden-text=drop` (the default): the glyphs left out because a reader cannot see them, by reason. `background`: in the colour of what is under them; `covered`: under opaque paint drawn after them; `layer`: in an optional-content layer that is off. Text that is not 0 here may be an injected prompt or a failed redaction. |
 | `repaired`, `broken_objects`, `failed_streams`, `content_errors`, `limit_hits` | The file was damaged (the output starts with a comment), or a safety limit was reached (no comment; text may be missing). |
 | `images`, `images_skipped` | Images written, and images not written (undecodable, too small, or decoration). |
 | `structure` | `used` when a tagged PDF's structure tree decided the blocks; other values (`none`, `broken`, `role-cycle`, `coverage`, `generic`, `order`) mean layout analysis did. |

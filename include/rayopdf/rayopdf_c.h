@@ -48,7 +48,7 @@ typedef struct rayopdf_output {
 // --furniture=..., --plain, --tables=..., --quotes=..., --small-caps=..., --figure-text=...,
 // --figures=... (png: captioned vector figures as images, with --images=DIR),
 // --internal-links=..., --no-exact, --annotations=..., --no-annotations,
-// --no-structure, --ocr=..., --ocr-addon=PATH), --workers=N (1-64 page threads, default 1; always
+// --hidden-text=..., --no-structure, --ocr=..., --ocr-addon=PATH), --workers=N (1-64 page threads, default 1; always
 // 1 in the WebAssembly module), --images=DIR (image files written to DIR and linked as
 // DIR/NAME; default and --images=none: no images) and --image-links=PREFIX (the files of
 // --images=DIR linked as PREFIX/NAME instead, as NAME for an empty PREFIX; status 2 without

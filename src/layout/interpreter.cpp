@@ -4,7 +4,9 @@
 #include "common/compiler.h"
 #include "common/minmax.h"
 #include "common/utf8.h"
+#include "layout/colour.h"
 #include "layout/glyph_box.h"
+#include "layout/hidden.h"
 #include "layout/math.h"
 #include "layout/metadata.h"
 #include "layout/path_box.h"
@@ -107,6 +109,38 @@ inline void ToFrame(int dir, double x, double y, double& u, double& v) {
     }
 }
 
+// GState::fill besides its colour (0xRRGGBB): the colour is not known (a pattern, a separation,
+// a space of another family).
+constexpr uint32_t kFillRgb = 0xFFFFFF;
+constexpr uint32_t kFillUnknown = 1u << 24;
+
+// GState::opaque: fill alpha 1, blend mode Normal or Compatible, no soft mask, a clip that is one
+// axis-aligned rectangle. A fill painted with all four is opaque where it shows (layout/hidden.h).
+enum : uint8_t { kOpaqueAlpha = 1, kOpaqueBlend = 2, kOpaqueMask = 4, kOpaqueClip = 8, kOpaqueAll = 15 };
+constexpr uint8_t kOpaqueForm = kOpaqueAlpha | kOpaqueBlend | kOpaqueMask;  // a form drawn opaquely
+
+// Interpreter::dirty_: the fill colour, the render mode or alpha changed since the last text
+// operator.
+enum : uint8_t { kDirtyColour = 1 };
+
+// A colour component, clamped to 0-1, as a byte: RgbOf's rounding (layout/colour.h).
+RAYOPDF_HOT_INLINE uint32_t ColourByte(double x) {
+    x = x < 0 ? 0.0 : x > 1 ? 1.0 : x;
+    return static_cast<uint8_t>(x * 255 + 0.5);
+}
+
+// The colour of `count` numbers (1 gray, 3 RGB, 4 CMYK) as 0xRRGGBB, as RgbOf converts them.
+RAYOPDF_HOT_INLINE uint32_t FillColour(const double* v, int count) {
+    if (count == 1) return ColourByte(v[0]) * 0x010101u;
+    if (count == 3) return ColourByte(v[0]) << 16 | ColourByte(v[1]) << 8 | ColourByte(v[2]);
+    const auto unit = [](double x) { return x < 0 ? 0.0 : x > 1 ? 1.0 : x; };
+    const double k = unit(v[3]);
+    // Black alone (most CMYK text): (1 - 0) · (1 - k) is 1 - k exactly.
+    if (v[0] == 0 && v[1] == 0 && v[2] == 0) return ColourByte(1 - k) * 0x010101u;
+    return ColourByte((1 - unit(v[0])) * (1 - k)) << 16 | ColourByte((1 - unit(v[1])) * (1 - k)) << 8 |
+           ColourByte((1 - unit(v[2])) * (1 - k));
+}
+
 struct GState {
     Matrix ctm;
     Box clip;
@@ -118,16 +152,23 @@ struct GState {
     double rise = 0;
     double lineWidth = 1;
     int render = 0;
+    // The fill colour's family and kOpaque bits, read for hidden text (layout/hidden.h); in the
+    // padding after `render`.
+    ColourFamily fillFamily = ColourFamily::Gray;
+    uint8_t opaque = kOpaqueAll;
     const Text::Font* font = nullptr;
     uint16_t fontId = 0;
     uint8_t fontMath = 0;  // PageData::fontMath class of the font (layout/math.h), 0 for text fonts
     bool transparent = false;  // fill alpha 0 (/ca 0)
+    uint32_t fill = 0;         // the fill colour 0xRRGGBB, or with kFillUnknown
 };
+static_assert(sizeof(void*) != 8 || sizeof(GState) == 160, "GState::fill takes tail padding");
 
 // Execute's operators first, then those RunStream runs itself: each switch's jump table starts at 0.
 enum class Op : uint8_t {
     Unknown, BT, ET, Tc, Tw, Tz, TL, Tf, Tr, Ts, Td, TD, Tm, TStar, Tj, TJ, Quote, DoubleQuote, Do, BI, w, gs, BDC,
-    BMC, EMC, q, Q, cm, re, m, l, c, v, y, h, S, s, f, F, fStar, B, BStar, b, bStar, n, W, WStar,
+    BMC, EMC, g, rg, k, cs, sc, scn, sh, q, Q, cm, re, m, l, c, v, y, h, S, s, f, F, fStar, B, BStar, b, bStar, n, W,
+    WStar,
 };
 
 // The one-byte operators by their byte, and the two-byte ones starting with 'T' by their second.
@@ -139,6 +180,7 @@ struct OpTables {
         one['m'] = Op::m, one['l'] = Op::l, one['c'] = Op::c, one['v'] = Op::v, one['y'] = Op::y;
         one['h'] = Op::h, one['S'] = Op::S, one['s'] = Op::s, one['f'] = Op::f, one['F'] = Op::F;
         one['B'] = Op::B, one['b'] = Op::b, one['n'] = Op::n, one['W'] = Op::W, one['w'] = Op::w;
+        one['g'] = Op::g, one['k'] = Op::k;
         text['c'] = Op::Tc, text['w'] = Op::Tw, text['z'] = Op::Tz, text['L'] = Op::TL, text['f'] = Op::Tf;
         text['r'] = Op::Tr, text['s'] = Op::Ts, text['d'] = Op::Td, text['D'] = Op::TD, text['m'] = Op::Tm;
         text['*'] = Op::TStar, text['j'] = Op::Tj, text['J'] = Op::TJ;
@@ -171,6 +213,10 @@ Op OpOf(std::string_view op) {
         case OpKey('b', '*'): return Op::bStar;
         case OpKey('W', '*'): return Op::WStar;
         case OpKey('g', 's'): return Op::gs;
+        case OpKey('r', 'g'): return Op::rg;
+        case OpKey('c', 's'): return Op::cs;
+        case OpKey('s', 'c'): return Op::sc;
+        case OpKey('s', 'h'): return Op::sh;
         default: return Op::Unknown;
         }
     case 3:
@@ -178,6 +224,7 @@ Op OpOf(std::string_view op) {
         case OpKey('B', 'D', 'C'): return Op::BDC;
         case OpKey('B', 'M', 'C'): return Op::BMC;
         case OpKey('E', 'M', 'C'): return Op::EMC;
+        case OpKey('s', 'c', 'n'): return Op::scn;
         default: return Op::Unknown;
         }
     default:
@@ -397,8 +444,16 @@ RAYOPDF_NOINLINE bool GeneralGlyphBox(const Placement& p, double width, double v
 
 class Interpreter {
 public:
-    Interpreter(const Document& document, Text::FontCache& fonts, PageData& page, PageStats& stats)
-        : doc_(document), fonts_(fonts), page_(page), stats_(stats) {}
+    Interpreter(const Document& document, Text::FontCache& fonts, PageData& page, PageStats& stats,
+                HiddenTextMode hidden)
+        : doc_(document), fonts_(fonts), page_(page), stats_(stats),
+          hidden_(hidden == HiddenTextMode::Drop ? &ThreadHiddenScratch() : nullptr) {
+        if (hidden_) {
+            hidden_->Clear();
+            paintAt_ = hidden_->paints.get();
+            paintEnd_ = paintAt_ ? paintAt_ + hidden_->paintCapacity : nullptr;
+        }
+    }
 
     void Run(int index, AnnotationMode annotations, std::vector<PageLink>* links);
 
@@ -428,6 +483,25 @@ private:
     void EndMarked();
     uint8_t MarkStream();
     void Paint(bool fill, bool stroke);
+    // Hidden text (layout/hidden.h), drop mode only. A paint of `box` (within the clip, not empty),
+    // unless the page holds kMaxPaintRecordsPerPage records: glyphs from then on are not compared
+    // with their background.
+    RAYOPDF_HOT_INLINE void RecordPaint(const Box& box, PaintKind kind, uint32_t rgb) {
+        if (RAYOPDF_UNLIKELY(paintAt_ == paintEnd_) && !PaintRoom()) return;
+        *paintAt_++ = PaintRecord{float(box.x0), float(box.y0), float(box.x1), float(box.y1),
+                                  static_cast<uint32_t>(page_.glyphs.size()), rgb, kind};
+    }
+    // The record store grown (made at the page's first paint); false at kMaxPaintRecordsPerPage
+    // records.
+    RAYOPDF_NOINLINE bool PaintRoom();
+    // Once a text operator's run is known, after the fill colour, render mode or alpha changed
+    // (dirty_): drop mode starts a colour segment at glyph `glyph` when the colour or its test
+    // differs from the last segment's.
+    RAYOPDF_NOINLINE void NoteColour(size_t glyph);
+    // `cs`: the fill colour space `name` (black, or an unknown colour).
+    void SetFillSpace(const PdfValue& resources, std::string_view name);
+    // `sc` and `scn`: a colour of the space's components, else an unknown colour.
+    void SetFillComponents(const ContentLexer& lexer);
     template <int kCount>
     RAYOPDF_HOT_INLINE void PathPoints(const double* xy, bool curve);
     RAYOPDF_HOT_INLINE void AddPiece(double x0, double y0, double x1, double y1, bool rect);
@@ -475,16 +549,24 @@ private:
     // Past the operator budget (RunStream), with the count held at it: true when the operator is
     // done. Text and state operators still run to the end of the streams open, work bounded by
     // their bytes and the glyph budget, so the text after a heavy drawing is kept; paths, painting,
-    // clips, images and forms (what a hostile page repeats) are skipped. An operator that looks a
-    // resource up (Tf, gs, BDC's properties) costs up to a dictionary's size: kMaxOperatorsPerPage
-    // more of them run, then Tf and gs are skipped and BDC opens marked content without properties.
+    // clips, images, shadings and forms (what a hostile page repeats) are skipped, and a paint
+    // skipped leaves what the glyphs after it are drawn over unknown (paintCappedAt). An operator
+    // that looks a resource up (Tf, gs, BDC's properties, cs) costs up to a dictionary's size:
+    // kMaxOperatorsPerPage more of them run, then Tf and gs are skipped, cs leaves the fill colour
+    // unknown and BDC opens marked content without properties. The fill colour operators g, rg,
+    // k, sc and scn change state only, and run.
     RAYOPDF_NOINLINE bool Spend(Op code) {
         const ContentLexer& lexer = *runLexer_;
         const PdfValue& resources = *runResources_;
         operators_ = kMaxOperatorsPerPage;
         spent_ = true;
-        if (code == Op::Do || code == Op::BI || (code >= Op::re && code <= Op::WStar)) return true;
-        if (code != Op::Tf && code != Op::gs && code != Op::BDC) return false;
+        if (code == Op::Do || code == Op::BI || code == Op::sh || (code >= Op::re && code <= Op::WStar)) {
+            if (hidden_ && (code == Op::Do || code == Op::BI || code == Op::sh || (code >= Op::S && code <= Op::bStar)))
+                hidden_->paintCappedAt = std::min(hidden_->paintCappedAt, static_cast<uint32_t>(page_.glyphs.size()));
+            return true;
+        }
+        // In keep mode cs looks nothing up (SetFillSpace): it runs as a state operator.
+        if (code != Op::Tf && code != Op::gs && code != Op::BDC && (code != Op::cs || !hidden_)) return false;
         if (lookups_ < kMaxOperatorsPerPage) {
             lookups_++;
             return false;
@@ -493,6 +575,10 @@ private:
             const PdfSpan<PdfValue> operands = lexer.Operands();
             const bool tagged = operands.size() >= 2 && operands[operands.size() - 2].IsName();
             BeginMarked(tagged ? operands[operands.size() - 2].Name() : std::string_view(), nullptr, resources);
+        }
+        if (code == Op::cs) {
+            gs_.fillFamily = ColourFamily::Other;
+            gs_.fill |= kFillUnknown;
         }
         return true;
     }
@@ -568,7 +654,26 @@ private:
     bool needAppearances_ = false;
     uint32_t annotationsDrawn_ = 0;
     std::vector<PageLink>* links_ = nullptr;  // Run's `links`: the JSON output's or internal links', or null
-    uint32_t lookups_ = 0;  // Tf, gs and BDC run past the operator budget (Spend)
+    uint32_t lookups_ = 0;  // Tf, gs, BDC and cs run past the operator budget (Spend)
+    // Hidden text (layout/hidden.h): the thread's scratch in drop mode, else null; Form XObjects
+    // being run that are drawn translucently (nothing they paint is opaque).
+    HiddenScratch* const hidden_;
+    PaintRecord* paintAt_ = nullptr;   // the next record of the store
+    PaintRecord* paintEnd_ = nullptr;  // the store's end (null before the store is made)
+    // The fill colour, render mode or alpha changed since the last text operator: NoteColour looks
+    // again. Text operators read the flag only, so that their code keeps its shape (a call in
+    // RunFor's new-run path cost +0.13 % odl).
+    uint8_t dirty_ = kDirtyColour;
+    uint32_t translucentForms_ = 0;
+    // cs's last colour space by resource dictionary (its entries) and name, as SetFont keeps fonts.
+    struct SpaceMemo {
+        const void* entries = nullptr;
+        uint32_t count = 0;
+        uint8_t nameSize = 0;
+        char name[23] = {};
+        ColourFamily family = ColourFamily::Gray;
+    };
+    SpaceMemo spaceMemo_;
 };
 
 void Interpreter::Run(int index, AnnotationMode annotations, std::vector<PageLink>* links) {
@@ -627,6 +732,10 @@ void Interpreter::Run(int index, AnnotationMode annotations, std::vector<PageLin
     // Marked content left open at the end still applies its ActualText.
     while (!marked_.empty()) EndMarked();
     if (annotations != AnnotationMode::None) ReadAnnotations(index, annotations == AnnotationMode::All);
+    if (hidden_) {
+        hidden_->paintCount = paintAt_ ? static_cast<uint32_t>(paintAt_ - hidden_->paints.get()) : 0;
+        MarkHiddenText(page_, *hidden_);
+    }
     page_.limitHit = budgetHit_ || spent_ || skipped_;
 }
 
@@ -704,12 +813,40 @@ void Interpreter::RunStream(std::string_view content, const PdfValue& resources,
             curY_ = startY_ = n[1];
             return true;
         }
+        // The fill colour (hidden text, layout/hidden.h): gray, RGB or CMYK numbers set it; without
+        // them it is unknown. Here, not in Execute: a page sets it about as often as it paints.
+        case Op::g: {
+            n = lexer.Numbers(1);
+            const uint32_t fill = n ? FillColour(n, 1) : gs_.fill | kFillUnknown;
+            dirty_ |= fill != gs_.fill;
+            gs_.fill = fill;
+            gs_.fillFamily = ColourFamily::Gray;
+            return true;
+        }
+        case Op::rg: {
+            n = lexer.Numbers(3);
+            const uint32_t fill = n ? FillColour(n, 3) : gs_.fill | kFillUnknown;
+            dirty_ |= fill != gs_.fill;
+            gs_.fill = fill;
+            gs_.fillFamily = ColourFamily::Rgb;
+            return true;
+        }
+        case Op::k: {
+            n = lexer.Numbers(4);
+            const uint32_t fill = n ? FillColour(n, 4) : gs_.fill | kFillUnknown;
+            dirty_ |= fill != gs_.fill;
+            gs_.fill = fill;
+            gs_.fillFamily = ColourFamily::Cmyk;
+            return true;
+        }
         case Op::q:
             if (stack_.size() >= static_cast<size_t>(kMaxStateDepth)) break;
             stack_.push_back(gs_);
             return true;
         case Op::Q:
             if (stack_.empty()) return true;
+            dirty_ |= stack_.back().fill != gs_.fill || stack_.back().render != gs_.render ||
+                      stack_.back().transparent != gs_.transparent;
             gs_ = stack_.back();
             stack_.pop_back();
             return true;
@@ -755,6 +892,7 @@ void Interpreter::RunStream(std::string_view content, const PdfValue& resources,
     });
     runLexer_ = outerLexer, runResources_ = outerResources;
     // A stream restores the state stack it started with (forms run inside q/Q, §8.10.1).
+    dirty_ |= kDirtyColour;
     while (stack_.size() > stackBase) {
         gs_ = stack_.back();
         stack_.pop_back();
@@ -803,6 +941,9 @@ bool Interpreter::Execute(Op op, const ContentLexer& lexer, const PdfValue& reso
         // Modes are 0-7; anything else (out of int range included) is malformed.
         if (!(n[0] >= 0 && n[0] <= 7)) return false;
         gs_.render = static_cast<int>(n[0]);
+        // Modes 4-7 add the text to the clip: a clip that is no rectangle.
+        if (gs_.render >= 4) gs_.opaque &= static_cast<uint8_t>(~kOpaqueClip);
+        dirty_ |= kDirtyColour;
         return true;
     case Op::Ts:
         if (!Numbers(lexer, 1, n)) return false;
@@ -874,9 +1015,99 @@ bool Interpreter::Execute(Op op, const ContentLexer& lexer, const PdfValue& reso
     case Op::EMC:
         EndMarked();
         return true;
+    // The fill colour space and components (hidden text, layout/hidden.h). Malformed operands
+    // leave the colour unknown and are no content error (these operators were not read before).
+    case Op::cs:
+        if (!operands.empty() && operands.back().IsName()) {
+            SetFillSpace(resources, operands.back().Name());
+        } else {
+            gs_.fillFamily = ColourFamily::Other;
+            gs_.fill |= kFillUnknown;
+        }
+        return true;
+    case Op::sc:
+    case Op::scn:
+        SetFillComponents(lexer);
+        return true;
+    case Op::sh:
+        // A shading fills the clip.
+        if (hidden_ && !gs_.clip.Empty()) RecordPaint(gs_.clip, PaintKind::Other, 0);
+        return true;
     default:  // Op::Unknown and the operators RunStream runs itself
         return true;
     }
+}
+
+void Interpreter::SetFillSpace(const PdfValue& resources, std::string_view name) {
+    ColourFamily family = ColourFamily::Other;
+    // Only in drop mode: a lookup could parse objects the conversion reads nowhere else, and keep
+    // mode reads the file as 1.3 did (its report included).
+    if (hidden_) {
+        const PdfValue& own = doc_.Resolve(resources);
+        SpaceMemo& memo = spaceMemo_;
+        if (own.IsDict() && memo.entries == own.data && memo.count == own.count && memo.nameSize == name.size() &&
+            name.size() <= sizeof memo.name && std::memcmp(memo.name, name.data(), name.size()) == 0) {
+            family = memo.family;
+        } else {
+            family = ClassifyColourSpace(doc_, resources, name);
+            if (own.IsDict() && name.size() <= sizeof memo.name) {
+                memo.entries = own.data;
+                memo.count = own.count;
+                memo.nameSize = static_cast<uint8_t>(name.size());
+                std::memcpy(memo.name, name.data(), name.size());
+                memo.family = family;
+            }
+        }
+    }
+    gs_.fillFamily = family;
+    // A device or calibrated gray, RGB or CMYK space starts at black; any other is not followed.
+    const bool known = family == ColourFamily::Gray || family == ColourFamily::Rgb || family == ColourFamily::Cmyk;
+    gs_.fill = known ? 0 : kFillUnknown;
+    dirty_ |= kDirtyColour;
+}
+
+void Interpreter::SetFillComponents(const ContentLexer& lexer) {
+    const ColourFamily family = gs_.fillFamily;
+    const int components = family == ColourFamily::Gray  ? 1
+                           : family == ColourFamily::Rgb  ? 3
+                           : family == ColourFamily::Cmyk ? 4
+                                                          : 0;
+    // Exactly the space's numbers: a name (a pattern) or another count leaves the colour unknown.
+    const double* n = components > 0 && lexer.Operands().size() == static_cast<size_t>(components)
+                          ? lexer.Numbers(static_cast<size_t>(components))
+                          : nullptr;
+    gs_.fill = n ? FillColour(n, components) : gs_.fill | kFillUnknown;
+    dirty_ |= kDirtyColour;
+}
+
+bool Interpreter::PaintRoom() {
+    HiddenScratch& s = *hidden_;
+    const uint32_t used = paintAt_ ? static_cast<uint32_t>(paintAt_ - s.paints.get()) : 0;
+    if (s.paintCapacity >= kMaxPaintRecordsPerPage) {
+        s.paintCappedAt = std::min(s.paintCappedAt, static_cast<uint32_t>(page_.glyphs.size()));
+        return false;
+    }
+    // Grown by doubling from 256 records (most pages paint fewer), kept for the thread's later pages.
+    const uint32_t capacity = s.paintCapacity == 0 ? 256 : std::min(2 * s.paintCapacity, kMaxPaintRecordsPerPage);
+    std::unique_ptr<PaintRecord[]> grown(new PaintRecord[capacity]);
+    if (used > 0) std::memcpy(grown.get(), s.paints.get(), used * sizeof(PaintRecord));
+    s.paints = std::move(grown);
+    s.paintCapacity = capacity;
+    paintAt_ = s.paints.get() + used;
+    paintEnd_ = s.paints.get() + capacity;
+    return true;
+}
+
+void Interpreter::NoteColour(size_t glyph) {
+    dirty_ = 0;
+    if (!hidden_) return;
+    std::vector<ColourSegment>& segments = hidden_->segments;
+    // Filled only (modes 0 and 4: a stroke's colour is not read), visible, in a known colour; a
+    // Type 3 font's glyphs are left out glyph by glyph (MarkHiddenText).
+    const bool test = (gs_.render & 3) == 0 && !gs_.transparent && gs_.fill < kFillUnknown;
+    const uint32_t rgb = gs_.fill & kFillRgb;
+    if (segments.empty() || segments.back().rgb != rgb || segments.back().test != test)
+        segments.push_back(ColourSegment{static_cast<uint32_t>(glyph), rgb, test});
 }
 
 // A stencil mask of one sample that paints (BI /IM true /W 1 /H 1, its sample 0 unless /D [1 0]) is
@@ -925,6 +1156,10 @@ void Interpreter::PaintedSample(const PdfValue& dictionary, std::string_view dat
 // image record.
 void Interpreter::InlineImage(const PdfValue& dictionary, const PdfValue& resources, std::string_view data) {
     PaintedSample(dictionary, data);
+    if (hidden_) {
+        const Box painted = Intersect(UnitSquare(gs_.ctm), gs_.clip);
+        if (!painted.Empty()) RecordPaint(painted, PaintKind::Other, 0);
+    }
     const Box box = Intersect(UnitSquare(gs_.ctm), pageBox_);
     if (box.Empty() || page_.images.size() >= kMaxShapesPerPage ||
         page_.inlineImages.size() + opSource_.size() > kMaxInlineImageBytes)
@@ -985,8 +1220,14 @@ RAYOPDF_HOT_INLINE void Interpreter::PathPoints(const double* xy, bool curve) {
 
 void Interpreter::Paint(bool fill, bool stroke) {
     if (!pathEmpty_) {
-        if (pendingClip_) gs_.clip = Intersect(gs_.clip, pathBox_);
-        if ((fill || stroke) && page_.shapes.size() < kMaxShapesPerPage) {
+        if (pendingClip_) {
+            gs_.clip = Intersect(gs_.clip, pathBox_);
+            // A clip that is not one axis-aligned rectangle: its box is more than it shows.
+            if (!pathIsRect_ || pathSubpaths_ != 1 || pathCurved_) gs_.opaque &= static_cast<uint8_t>(~kOpaqueClip);
+        }
+        // A path painted past the shape budget is still a paint of the page in drop mode.
+        const bool shapeRoom = page_.shapes.size() < kMaxShapesPerPage;
+        if ((fill || stroke) && (shapeRoom || hidden_)) {
             Box box = pathBox_;
             if (stroke) {
                 // Half the line width around the path; the line width scales with the CTM.
@@ -996,17 +1237,26 @@ void Interpreter::Paint(bool fill, bool stroke) {
             }
             const Box visible = Intersect(box, gs_.clip);
             if (visible.x1 >= visible.x0 && visible.y1 >= visible.y0) {
-                Shape s;
-                s.x0 = float(box.x0), s.y0 = float(box.y0), s.x1 = float(box.x1), s.y1 = float(box.y1);
-                s.filled = fill;
-                s.stroked = stroke;
-                s.curved = pathCurved_;
-                s.segments = pathSegments_;
-                if (pathIsRect_ && pathSubpaths_ == 1 && !pathCurved_)
-                    s.kind = ShapeKind::Rect;
-                else if (pathSegments_ == 1 && pathSubpaths_ == 1 && !pathCurved_)
-                    s.kind = ShapeKind::Line;
-                page_.shapes.push_back(s);
+                if (shapeRoom) {
+                    Shape s;
+                    s.x0 = float(box.x0), s.y0 = float(box.y0), s.x1 = float(box.x1), s.y1 = float(box.y1);
+                    s.filled = fill;
+                    s.stroked = stroke;
+                    s.curved = pathCurved_;
+                    s.segments = pathSegments_;
+                    if (pathIsRect_ && pathSubpaths_ == 1 && !pathCurved_)
+                        s.kind = ShapeKind::Rect;
+                    else if (pathSegments_ == 1 && pathSubpaths_ == 1 && !pathCurved_)
+                        s.kind = ShapeKind::Line;
+                    page_.shapes.push_back(s);
+                }
+                // A Fill: one `re` (four segments of a rectangle begun on an empty path), filled
+                // only, in a known colour, painted opaquely (layout/hidden.h).
+                if (hidden_ && visible.x1 > visible.x0 && visible.y1 > visible.y0) {
+                    const bool opaque = fill && !stroke && pathIsRect_ && pathSegments_ == 4 && gs_.fill < kFillUnknown &&
+                                        gs_.opaque == kOpaqueAll && translucentForms_ == 0;
+                    RecordPaint(visible, opaque ? PaintKind::Fill : PaintKind::Other, gs_.fill & kFillRgb);
+                }
             }
         }
         if ((fill || stroke) && !pieces_.empty()) {
@@ -1098,6 +1348,8 @@ void Interpreter::SetFontEntry(const PdfValue& entry, double size) {
     if (id == fontIds_.size() && fontIds_.size() < 65535) {
         fontIds_.push_back(&font);
         page_.fontMath.push_back(MathFontByte(font.BaseName()));
+        // A Type 3 glyph's procedure may paint in colours of its own (layout/hidden.h).
+        if (hidden_) hidden_->type3.push_back(font.Kind() == Text::FontKind::Type3);
     }
     gs_.fontId = static_cast<uint16_t>(id < 65535 ? id : 65534);
     gs_.fontMath = id < page_.fontMath.size() ? static_cast<uint8_t>(page_.fontMath[id] & kMathFontClass) : 0;
@@ -1116,9 +1368,28 @@ void Interpreter::ApplyExtGState(const PdfValue& resources, std::string_view nam
         if (doc_.Number(fontArray.Array()[1], size)) SetFontEntry(fontArray.Array()[0], size);
     }
     double alpha = 1;
-    if (doc_.Number(doc_.Get(state, "ca"), alpha)) gs_.transparent = alpha <= 0.0;
+    if (doc_.Number(doc_.Get(state, "ca"), alpha)) {
+        gs_.transparent = alpha <= 0.0;
+        dirty_ |= kDirtyColour;
+        gs_.opaque = alpha >= 1.0 ? gs_.opaque | kOpaqueAlpha : gs_.opaque & static_cast<uint8_t>(~kOpaqueAlpha);
+    }
     double width = 0;
     if (doc_.Number(doc_.Get(state, "LW"), width)) gs_.lineWidth = width;
+    // The blend mode and soft mask, in drop mode only (keep mode reads the file as 1.3 did): Normal
+    // and Compatible (a name, or an array's first) paint opaquely, any other mode does not; a soft
+    // mask other than /None does not.
+    if (!hidden_) return;
+    if (const PdfValue* blend = state.Find("BM")) {
+        const PdfValue& mode = doc_.Resolve(*blend);
+        const std::string_view name = mode.IsArray() && !mode.Array().empty() ? doc_.Resolve(mode.Array()[0]).Name()
+                                                                               : mode.Name();
+        const bool normal = name == "Normal" || name == "Compatible";
+        gs_.opaque = normal ? gs_.opaque | kOpaqueBlend : gs_.opaque & static_cast<uint8_t>(~kOpaqueBlend);
+    }
+    if (const PdfValue* mask = state.Find("SMask")) {
+        const bool none = doc_.Resolve(*mask).IsName("None");
+        gs_.opaque = none ? gs_.opaque | kOpaqueMask : gs_.opaque & static_cast<uint8_t>(~kOpaqueMask);
+    }
 }
 
 const PdfValue* Interpreter::FindXObject(const PdfValue& xobjects, std::string_view name) {
@@ -1154,7 +1425,9 @@ void Interpreter::DoXObject(const PdfValue& resources, std::string_view name, in
     const PdfValue& subtype = doc_.Get(xobject, "Subtype");
     if (subtype.IsName("Image")) {
         const Box box = Intersect(UnitSquare(gs_.ctm), gs_.clip);
-        if (box.Empty() || page_.images.size() >= kMaxShapesPerPage) return;
+        if (box.Empty()) return;
+        if (hidden_) RecordPaint(box, PaintKind::Other, 0);
+        if (page_.images.size() >= kMaxShapesPerPage) return;
         ImageBox image;
         image.x0 = float(box.x0), image.y0 = float(box.y0), image.x1 = float(box.x1), image.y1 = float(box.y1);
         image.matrix[0] = float(gs_.ctm.a), image.matrix[1] = float(gs_.ctm.b), image.matrix[2] = float(gs_.ctm.c);
@@ -1219,15 +1492,23 @@ void Interpreter::RunForm(const PdfValue& xobject, uint32_t num, const PdfValue&
         const Matrix& c = gs_.ctm;
         const Matrix unit{bbox.x1 - bbox.x0, 0, 0, bbox.y1 - bbox.y0, bbox.x0, bbox.y0};
         gs_.clip = Intersect(gs_.clip, UnitSquare(Multiply(unit, c)));
+        // A box turned off the page's axes clips to less than its bounding box.
+        if (!((std::fabs(c.b) < 1e-9 && std::fabs(c.c) < 1e-9) || (std::fabs(c.a) < 1e-9 && std::fabs(c.d) < 1e-9)))
+            gs_.opaque &= static_cast<uint8_t>(~kOpaqueClip);
     }
+    // A form drawn translucently: nothing it paints is opaque, whatever states its content sets.
+    const bool translucent = (saved.opaque & kOpaqueForm) != kOpaqueForm;
     const PdfValue& own = doc_.Get(xobject, "Resources");
     formStack_.push_back(num);
     // `data` must stay unchanged while the lexer reads it: deeper forms use deeper buffers.
     const std::string_view content(data);
+    translucentForms_ += translucent;
     RunStream(content, own.IsDict() ? own : fallbackResources, depth + 1);
+    translucentForms_ -= translucent;
     formStack_.pop_back();
     while (stack_.size() > savedStack) stack_.pop_back();
     gs_ = saved;
+    dirty_ |= kDirtyColour;
 }
 
 void Interpreter::BeginMarked(std::string_view tag, const PdfValue* properties, const PdfValue& resources) {
@@ -1476,6 +1757,18 @@ const GlyphRun& Interpreter::RunFor(const Text::Font& font, const Matrix& tm) {
     box.clipLo[0] = run.clipX0, box.clipLo[1] = run.clipY0;
     box.clipHi[0] = run.clipX1, box.clipHi[1] = run.clipY1;
     box.clipEmpty = run.clipEmpty;
+    // The least core of a glyph tested for hidden text (layout/hidden.h): every glyph box of the
+    // run spans at least its ascent to descent along the frame's v axis (page y turned 0 or 2, page
+    // x turned 1 or 3), and its core keeps 0.6 of that (less a margin for the floats' rounding).
+    // Vertical runs and runs with terms that are not finite give no bound.
+    if (hidden_ && !(flags & kGlyphInvisible) && run.size >= 1.0f) {
+        const bool upright = run.dir == 0 || run.dir == 2;
+        const double extent =
+            !run.vertical && finite ? std::fabs((run.ascent - run.descent) * (upright ? run.d : run.c)) : 0.0;
+        const float least = static_cast<float>(extent * 0.6 * (1 - 1e-3));
+        float& bound = upright ? hidden_->coreHeight : hidden_->coreWidth;
+        if (least < bound) bound = least;
+    }
     return run;
 }
 
@@ -1551,6 +1844,7 @@ RAYOPDF_HOT_INLINE bool Interpreter::ShowItems(const PdfValue* items, size_t cou
             const Matrix tm = MultiplyCall(textMatrix_, gs_.ctm);
             tme = tm.e, tmf = tm.f;
             p.Read(gs_, textMatrix_, tm, RunFor(*font, tm));
+            if (RAYOPDF_UNLIKELY(dirty_)) NoteColour(placed);
             p.mcid = mcid_;
             p.mcStream = mcStream_;
             p.uses = stats_.uses;
@@ -2000,6 +2294,7 @@ bool Interpreter::DrawAnnotation(const PdfValue& annot, uint32_t object, bool wi
     // (images) is no part of the page's drawing.
     const size_t shapes = page_.shapes.size(), rulings = page_.rulings.size(), images = page_.images.size();
     const size_t inlineImages = page_.inlineImages.size();
+    const size_t paints = paintAt_ ? static_cast<size_t>(paintAt_ - hidden_->paints.get()) : 0;
     if (!widget) {
         DrawAppearance(annot, rect);
     } else {
@@ -2080,6 +2375,7 @@ bool Interpreter::DrawAnnotation(const PdfValue& annot, uint32_t object, bool wi
     page_.rulings.resize(rulings);
     page_.images.resize(images);
     page_.inlineImages.resize(inlineImages);
+    if (paintAt_) paintAt_ = hidden_->paints.get() + paints;
     const uint32_t end = static_cast<uint32_t>(page_.glyphs.size());
     if (end > first) page_.annotationTexts.push_back(AnnotationText{object, first, end});
     return !budgetHit_;
@@ -2112,6 +2408,7 @@ void Interpreter::CarryText(uint32_t first, std::string_view value) {
 }
 
 void Interpreter::ResetForAnnotation(const Matrix& ctm) {
+    dirty_ |= kDirtyColour;
     gs_ = GState();
     gs_.ctm = ctm;
     gs_.clip = pageBox_;
@@ -2339,10 +2636,10 @@ void AppendTextString(std::string_view bytes, std::string& out) {
 }
 
 void InterpretPage(const Document& document, Text::FontCache& fonts, int index, AnnotationMode annotations,
-                   std::vector<PageLink>* links, PageData& page, PageStats& stats) {
+                   std::vector<PageLink>* links, PageData& page, PageStats& stats, HiddenTextMode hidden) {
     page.Clear();
     page.number = index + 1;
-    Interpreter interpreter(document, fonts, page, stats);
+    Interpreter interpreter(document, fonts, page, stats, hidden);
     interpreter.Run(index, annotations, links);
 }
 

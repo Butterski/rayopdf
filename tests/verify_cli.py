@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -502,6 +503,31 @@ def check_internal_links(c: Checker) -> None:
             repr(lines)[:300])
 
 
+def check_hidden_text(c: Checker) -> None:
+    """Text in white on bare paper is left out by default and counted in the report; --hidden-text=keep
+    reads it (also in a serve request's args); a bad value is a usage error."""
+    white = c.write("white.pdf", build_pdf(b"BT /F1 12 Tf 72 700 Td (Seen by readers) Tj ET"
+                                           b" 1 g BT /F1 12 Tf 72 650 Td (Hidden from readers) Tj ET"))
+    r = c.run("--convert", white, "-")
+    c.check("hidden text dropped", r.returncode == 0 and b"Seen by readers" in r.stdout and b"Hidden" not in r.stdout,
+            repr(r.stdout))
+    r = c.run("--convert", white, "-", "--hidden-text=keep")
+    c.check("hidden text kept", r.returncode == 0 and b"Seen by readers" in r.stdout and
+            b"Hidden from readers" in r.stdout, repr(r.stdout))
+    r = c.run("--convert", white, str(Path(white).with_suffix(".md")), "--report")
+    match = re.search(rb'"hidden_text":\{"background":(\d+),"covered":\d+,"layer":\d+\}', r.stdout)
+    c.check("hidden text reported", r.returncode == 0 and match is not None and int(match.group(1)) > 0,
+            repr(r.stdout[:400]))
+    r = c.run("--convert", white, str(Path(white).with_suffix(".md")), "--report", "--hidden-text=keep")
+    c.check("keep reports no hidden text", r.returncode == 0 and b'"hidden_text"' not in r.stdout,
+            repr(r.stdout[:400]))
+    c.check("bad hidden text", c.run("--convert", white, "-", "--hidden-text=maybe").returncode == 2)
+    request = json.dumps({"id": 1, "input": white, "args": ["--hidden-text=keep"]}).encode() + b"\n"
+    lines = records(c.run("--serve", "--json", stdin=request).stdout)
+    c.check("serve takes --hidden-text", len(lines) == 2 and "Hidden from readers" in lines[1].get("markdown", ""),
+            repr(lines)[:300])
+
+
 def check_chunks(c: Checker, work: Path, hello: str) -> None:
     """--format=chunks: JSON Lines whose unsplit blocks' Markdown, joined, is the Markdown output and
     whose block indices run in order; --chunk-chars takes 256 to 1000000 (else a usage error);
@@ -885,6 +911,7 @@ def main() -> int:
         check_output_features(c, work, hello)
         check_figures(c, work)
         check_internal_links(c)
+        check_hidden_text(c)
         check_chunks(c, work, hello)
         check_inspect(c, work, hello)
         check_text(c, work, hello)

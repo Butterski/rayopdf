@@ -193,6 +193,9 @@ void ConvertPages(std::vector<PageData>& pages, const std::vector<PageTextQualit
             if (math == MathMode::Latex) MarkDisplayFormulas(page);
         }
         report.hiddenGlyphs += page.hiddenGlyphs;
+        report.hiddenBackground += page.hiddenBackground;
+        report.hiddenCovered += page.hiddenCovered;
+        report.hiddenLayer += page.hiddenLayer;
         report.contentErrors += page.contentErrors;
         report.limitHits += page.limitHit;
         if (!page.HasText()) report.pagesWithoutText++;
