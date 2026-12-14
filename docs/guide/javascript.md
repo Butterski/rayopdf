@@ -6,12 +6,14 @@ line.
 
 ## Install
 
-The package is attached to each [release](https://github.com/Butterski/rayopdf/releases/latest)
-as `rayopdf-VERSION.tgz`; it is not on the npm registry. Install it from the file:
+Install it from the npm registry:
 
 ```sh
-npm install ./rayopdf-1.3.0.tgz
+npm install rayopdf
 ```
+
+Each [release](https://github.com/Butterski/rayopdf/releases/latest) also carries the package as
+`rayopdf-VERSION.tgz`, which installs from the file: `npm install ./rayopdf-1.4.0.tgz`.
 
 ## Convert
 

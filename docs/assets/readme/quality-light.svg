@@ -17,13 +17,13 @@
 <text x="700.4" y="382" font-size="12" text-anchor="middle" fill="#59636E">0.8</text>
 <line x1="790" y1="60" x2="790" y2="364" stroke="#D0D7DE"/>
 <text x="790" y="382" font-size="12" text-anchor="middle" fill="#59636E">1</text>
-<text x="330" y="83.3" font-size="13" font-weight="700" text-anchor="end" fill="#1F2328">RayoPDF 1.3.0, the benchmark's conventions</text>
-<rect x="342" y="69.8" width="422.91" height="18" rx="3" fill="#E3241B"/>
-<text x="770.91" y="83.3" font-size="13" font-weight="700" fill="#1F2328">0.944</text>
+<text x="330" y="83.3" font-size="13" font-weight="700" text-anchor="end" fill="#1F2328">RayoPDF 1.4.0, the benchmark's conventions</text>
+<rect x="342" y="69.8" width="423.81" height="18" rx="3" fill="#E3241B"/>
+<text x="771.81" y="83.3" font-size="13" font-weight="700" fill="#1F2328">0.946</text>
 <text x="330" y="112.9" font-size="13" text-anchor="end" fill="#1F2328">kordoc 4.24.66, OCR off</text>
 <rect x="342" y="99.4" width="420.67" height="18" rx="3" fill="#8C959F"/>
 <text x="768.67" y="112.9" font-size="13" fill="#1F2328">0.939</text>
-<text x="330" y="142.5" font-size="13" font-weight="700" text-anchor="end" fill="#1F2328">RayoPDF 1.3.0, default output</text>
+<text x="330" y="142.5" font-size="13" font-weight="700" text-anchor="end" fill="#1F2328">RayoPDF 1.4.0, default output</text>
 <rect x="342" y="129" width="410.82" height="18" rx="3" fill="#E3241B"/>
 <text x="758.82" y="142.5" font-size="13" font-weight="700" fill="#1F2328">0.917</text>
 <text x="330" y="172.1" font-size="13" text-anchor="end" fill="#1F2328">liteparse</text>

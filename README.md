@@ -7,7 +7,7 @@
   <img src="docs/assets/readme/banner-light.svg" alt="RayoPDF: PDF to Markdown in about a millisecond, from one small executable" width="880">
 </picture>
 
-<a href="https://github.com/Butterski/rayopdf/releases"><img alt="Version: 1.3.0" src="https://img.shields.io/badge/version-1.3.0-informational"></a>
+<a href="https://github.com/Butterski/rayopdf/releases"><img alt="Version: 1.4.0" src="https://img.shields.io/badge/version-1.4.0-informational"></a>
 <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
 <a href="https://github.com/Butterski/rayopdf/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Butterski/rayopdf/actions/workflows/ci.yml/badge.svg"></a>
 <img alt="Platforms: Linux, macOS and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-2ea44f">
@@ -23,10 +23,10 @@ programs can call it in-process.
 
 ## Status
 
-Version 1.3.0, released on 2026-12-14. RayoPDF converts PDFs that have a text layer (most PDFs
+Version 1.4.0, released on 2026-12-15. RayoPDF converts PDFs that have a text layer (most PDFs
 made by software); scanned pages need the optional OCR add-on. Each release is checked for
 quality, speed, memory use and robustness: see the
-[release check of 1.3.0](docs/benchmarks/release-check-2026-12-14.md).
+[release check of 1.4.0](docs/benchmarks/release-check-2026-12-15.md).
 
 ## See it work
 
@@ -36,15 +36,15 @@ quality, speed, memory use and robustness: see the
 </picture>
 
 The four-page paper `d04-paper.pdf` of the project's synthetic corpus (made with XeLaTeX),
-converted once on an AMD Ryzen 5 PRO 4650GE on 2026-12-14. The time is that one run's, not a
+converted once on an AMD Ryzen 5 PRO 4650GE on 2026-12-15. The time is that one run's, not a
 benchmark; see [Benchmarks](#benchmarks) for measured times.
 
 ## Why RayoPDF
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Fast</b><br>A one-page PDF in 0.96 ms, start to exit, and 2,233 pages a second on one core in a running process (<a href="#benchmarks">Benchmarks</a>).</td>
-<td width="50%" valign="top"><b>One executable</b><br>A 2.2 MB download for Linux, macOS or Windows, with no runtime and no model files. Every platform writes the same bytes.</td>
+<td width="50%" valign="top"><b>Fast</b><br>A one-page PDF in 1.01 ms, start to exit, and 2,202 pages a second on one core in a running process (<a href="#benchmarks">Benchmarks</a>).</td>
+<td width="50%" valign="top"><b>One executable</b><br>A 2.3 MB download for Linux, macOS or Windows, with no runtime and no model files. Every platform writes the same bytes.</td>
 </tr>
 <tr>
 <td valign="top"><b>Many outputs</b><br>Markdown, JSON with every block's, line's and word's position, HTML, plain text, and chunks for retrieval.</td>
@@ -66,14 +66,20 @@ pip install rayopdf
 
 See the [Python guide](docs/guide/python.md).
 
+**Homebrew** (macOS, and Linux on x64 or arm64):
+
+```sh
+brew install butterski/tap/rayopdf
+```
+
 **The program.** Download it from [Releases](https://github.com/Butterski/rayopdf/releases/latest).
 Each archive holds one folder with the program, its licences and this README's usage section.
 
 ```sh
 # Linux x64: one static executable, no dependencies
-curl -LO https://github.com/Butterski/rayopdf/releases/download/v1.3.0/rayopdf-1.3.0-linux-x64-static.tar.gz
-tar -xzf rayopdf-1.3.0-linux-x64-static.tar.gz
-./rayopdf-1.3.0-linux-x64-static/rayopdf --version
+curl -LO https://github.com/Butterski/rayopdf/releases/download/v1.4.0/rayopdf-1.4.0-linux-x64-static.tar.gz
+tar -xzf rayopdf-1.4.0-linux-x64-static.tar.gz
+./rayopdf-1.4.0-linux-x64-static/rayopdf --version
 ```
 
 For Linux on arm64, `rayopdf-<version>-linux-arm64-static.tar.gz` holds the same static
@@ -81,35 +87,35 @@ executable for aarch64. For macOS (11 or newer on Apple silicon, 10.15 or newer 
 `rayopdf-<version>-macos-arm64.tar.gz` or `rayopdf-<version>-macos-x64.tar.gz`. Downloaded with
 `curl` it runs as it is. Downloaded with a browser, Gatekeeper refuses the unsigned program
 until you run `xattr -d com.apple.quarantine rayopdf`. On Windows x64, unpack
-`rayopdf-1.3.0-windows-x64.zip` and run `rayopdf.exe`. Every platform writes the same bytes for
+`rayopdf-1.4.0-windows-x64.zip` and run `rayopdf.exe`. Every platform writes the same bytes for
 the same file and options.
 
-JavaScript runs RayoPDF as WebAssembly, in browsers and in Node.js 18 or newer. The npm package
-is attached to the release and is not on the npm registry: `npm install ./rayopdf-1.3.0.tgz`.
-See the [JavaScript guide](docs/guide/javascript.md). For C and C++, the `rayopdf-lib` archives
-hold a static library and its header; see the [C and C++ guide](docs/guide/cpp.md).
+JavaScript runs RayoPDF as WebAssembly, in browsers and in Node.js 18 or newer:
+`npm install rayopdf`. See the [JavaScript guide](docs/guide/javascript.md). For C and C++, the
+`rayopdf-lib` archives hold a static library and its header; see the
+[C and C++ guide](docs/guide/cpp.md).
 
 **Container image** (see the [container guide](docs/guide/container.md)):
 
 ```sh
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/w" ghcr.io/butterski/rayopdf:1.3.0 --convert in.pdf out.md
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/w" ghcr.io/butterski/rayopdf:1.4.0 --convert in.pdf out.md
 ```
 
-**OCR add-on** (optional, Linux x64 and Windows x64): unpack `rayopdf-ocr-1.3.0-<platform>`
+**OCR add-on** (optional, Linux x64 and Windows x64): unpack `rayopdf-ocr-1.4.0-<platform>`
 into the same folder as `rayopdf`. RayoPDF then finds `rayopdf-ocr` beside itself and starts it
 only for pages that have no usable text. It reads Latin and CJK text; the optional script pack
 adds Cyrillic, Korean, Arabic, Devanagari, Tamil and Kannada. OCR takes about 2 seconds a page,
 not milliseconds. See the [OCR guide](docs/guide/ocr.md).
 
-| Release file | Size, 1.3.0 | For |
+| Release file | Size, 1.4.0 | For |
 |---|---:|---|
-| `rayopdf-<version>-linux-x64-static.tar.gz` | 2,268 KB | Linux: one static executable |
-| `rayopdf-<version>-linux-arm64-static.tar.gz` | 2,108 KB | Linux arm64: one static executable |
-| `rayopdf-<version>-macos-arm64.tar.gz`, `-macos-x64.tar.gz` | 1,688 KB / 1,844 KB | macOS: `rayopdf` |
-| `rayopdf-<version>-windows-x64.zip` | 2,266 KB | Windows: `rayopdf.exe` |
-| `rayopdf-lib-<version>-<platform>` | 1,842 to 2,202 KB | C++ API for each platform: `librayopdf.a`, header, example |
-| `rayopdf-<version>-py3-none-<platform>.whl` | 1,659 to 2,238 KB | Python on Linux x64 and arm64, macOS and Windows |
-| `rayopdf-<version>.tgz` | 1,355 KB | JavaScript (WebAssembly) |
+| `rayopdf-<version>-linux-x64-static.tar.gz` | 2,311 KB | Linux: one static executable |
+| `rayopdf-<version>-linux-arm64-static.tar.gz` | 2,149 KB | Linux arm64: one static executable |
+| `rayopdf-<version>-macos-arm64.tar.gz`, `-macos-x64.tar.gz` | 1,726 KB / 1,883 KB | macOS: `rayopdf` |
+| `rayopdf-<version>-windows-x64.zip` | 2,309 KB | Windows: `rayopdf.exe` |
+| `rayopdf-lib-<version>-<platform>` | 1,882 to 2,258 KB | C++ API for each platform: `librayopdf.a`, header, example |
+| `rayopdf-<version>-py3-none-<platform>.whl` | 1,686 to 2,275 KB | Python on Linux x64 and arm64, macOS and Windows |
+| `rayopdf-<version>.tgz` | 1,376 KB | JavaScript (WebAssembly) |
 | `rayopdf-ocr-<version>-<platform>` | 34 MB | The OCR add-on with its models (Linux x64, Windows x64) |
 | `rayopdf-ocr-scripts-<version>-<platform>` | 20 MB | Optional: more scripts for the OCR add-on |
 
@@ -198,9 +204,9 @@ writable, 13 unsupported encryption.
 </picture>
 
 - Measured by this project on an AMD Ryzen 5 PRO 4650GE, each tool in its own container: times
-  as a fresh process on one pinned core (RayoPDF 1.3.0 on 2026-12-13, the others on
-  2026-11-09; kordoc, timed on another day, is left out of the chart), scores on 2026-12-03 and
-  04 for RayoPDF and on 2026-11-05 and 12 for the others.
+  as a fresh process on one pinned core (RayoPDF 1.4.0 on 2026-12-14, the others on
+  2026-11-09; kordoc, timed on another day, is left out of the chart), scores on 2026-12-14 and
+  15 for RayoPDF and on 2026-11-05 and 12 for the others.
 - With each benchmark's conventions RayoPDF scores highest overall on opendataloader-bench, on
   READoc's arXiv papers and GitHub READMEs, on olmOCR-bench's multi-column, table and arXiv math
   tests, and on a synthetic corpus with exact ground truth.

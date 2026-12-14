@@ -1956,6 +1956,47 @@ The first G-FRESH of `17808de`'s placement (generated on the audit's code, on a 
 lowered the fault median by 2 against an A/A difference of 1, one short of the rule: it was
 regenerated on the final code and passed (above).
 
+## Twenty-eighth round (1.4)
+
+1.4.0 leaves out text a reader cannot see. The pass costs work in the interpreter's hottest loop
+(the fill colour of `g`, `rg` and `k`, a paint record for each painted path, the colour segments
+of the text operators) and once a page in `MarkHiddenText`. The release code's user instructions
+(`instr.sh` against 1.3.0's release code): odl +0.79 %, the synthetic corpus's multi-page
+documents +0.98 %, 40 SafeDocs files +1.72 %, olmOCR's `multi_column` +0.92 %, `table_tests`
++1.69 %, `arxiv_math` in LaTeX mode +0.33 %, heavy10 +0.73 %, within the budget set on
+2026-12-14 (odl +0.8 %, the other groups +2 %). Time costs more than the instructions: over the
+200 odl documents (`--bench` 100 runs a document, CPU 3) cycles rose 1.33 % for 0.77 % more
+instructions, and the median document ran 0.27 % more instructions but 1.75 % more cycles. With
+`--hidden-text=keep` the same loop ran 0.7 % more cycles than 1.3.0's for 0.2 % more
+instructions: code shape costs time where the pass does no work.
+
+|Step|Change|Effect|
+|---|---|---|
+|`c6feb62` perf: placement for 1.4.0's code|Both scripts regenerated over the code with the hidden-text pass|the pass's new sections placed (1,001 code sections, 86 data sections)|
+|`637b6cd` perf: hidden text's scratch behind a pointer, paint records reserved on heavy pages|The scratch as a `thread_local` object grew the static TLS block by 256 bytes, which moved the main thread's rseq area onto a page of its own: one page fault more for every fresh conversion, keep mode too. A one-shot conversion reserves a heavy page's paint records (a record for 16 bytes of content, as the shapes) before the first paint|fresh page faults median 133 → 132 (1.3.0 130); fresh instructions over the 21 documents of the twenty-fifth round +1.12 % → +0.89 % (odl 141's doublings had copied 445 KB of records)|
+|`58d1d52` perf: placement after the step|`InterpretPage` placed under its new name|as `c6feb62`|
+
+Against 1.3.0's release code, three fresh copies of each binary (CPU 3, 2026-12-14 21:21-21:43
+UTC): warm odl 1.32 % slower (A/A bound 0.28 %), fresh 1.80 % (0.75 %), with images written
+1.37 % (0.78 %), the 27 multi-page documents 2.07 % slower on one worker and 1.37 % on four;
+page faults median 132 against 130. These costs of the default pass were accepted for the release.
+
+### Tried and rejected (2026-12-14)
+
+- **The last `rg` or `k` colour kept with its numbers**, so that a chart's repeated series colour
+  is not converted again: odl 141 ran 680 K more instructions (the comparison and the copy cost
+  more than the conversions they saved).
+- **The union of the records painted before a glyph**, to spare the background scan of a white
+  glyph that meets none of them, with `BoxAndCore` inlined: no gain over the 21 documents (odl 080
+  +20 K); the white glyphs that cost most meet a record.
+- **Paint records reserved in every process**: in one `--batch` over olmOCR's `arxiv_math` a large
+  reserve given back at a later page moved glibc's mmap threshold, +0.06 % instructions; the
+  reserve is a one-shot conversion's only.
+
+MarkHiddenText's own time (perf, a `-g` build of `c6feb62`, odl 080, 038, 119, 041 and 118): the
+grid of the glyph cores' centres, filled over every glyph before the last covering Fill, about
+35 %; the Fills' reading of its cells about 25 %.
+
 ## Open candidates (measured, not done)
 
 - **The OCR route's `MeasurePage`:** after the twenty-seventh round's loop for the common glyph,

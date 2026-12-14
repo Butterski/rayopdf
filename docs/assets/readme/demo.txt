@@ -1,5 +1,5 @@
 $ rayopdf --convert d04-paper.pdf paper.md
-✓ d04-paper.pdf → paper.md · 4 pages · 3.1 ms · 1 image
+✓ d04-paper.pdf → paper.md · 4 pages · 3.2 ms · 1 image
 $ head -n 12 paper.md
 Sentinel start D04.
 

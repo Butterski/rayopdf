@@ -14,9 +14,9 @@
 <text x="300" y="172" font-size="24" font-weight="500" fill="#1F2328">PDF to Markdown in about a millisecond.</text>
 <text x="300" y="208" font-size="20" fill="#59636E">One small executable. No GPU, no runtime, no models.</text>
 <rect x="300" y="234" width="142.84" height="36" rx="18" fill="#FFFFFF" stroke="#D0D7DE"/>
-<text x="314" y="258" font-size="16" fill="#1F2328"><tspan font-weight="700" fill="#E3241B">0.96 ms</tspan> a page</text>
+<text x="314" y="258" font-size="16" fill="#1F2328"><tspan font-weight="700" fill="#E3241B">1.01 ms</tspan> a page</text>
 <rect x="454.84" y="234" width="155.67" height="36" rx="18" fill="#FFFFFF" stroke="#D0D7DE"/>
-<text x="468.84" y="258" font-size="16" fill="#1F2328"><tspan font-weight="700" fill="#E3241B">2.2 MB</tspan> download</text>
+<text x="468.84" y="258" font-size="16" fill="#1F2328"><tspan font-weight="700" fill="#E3241B">2.3 MB</tspan> download</text>
 <rect x="622.51" y="234" width="258.02" height="36" rx="18" fill="#FFFFFF" stroke="#D0D7DE"/>
-<text x="636.51" y="258" font-size="16" fill="#1F2328"><tspan font-weight="700" fill="#E3241B">0.944</tspan> on opendataloader-bench</text>
+<text x="636.51" y="258" font-size="16" fill="#1F2328"><tspan font-weight="700" fill="#E3241B">0.946</tspan> on opendataloader-bench</text>
 </svg>

@@ -700,9 +700,21 @@ documents have at least one `image_only` page and 4.1 % at least one `broken` pa
 is web-crawled PDFs, not the four target document classes, so the gate re-measures R on its own
 corpus.
 
-### Status (2026-12-14)
+### Status (2026-12-15)
 
-1.3.0 is released ([v1.3.0](../benchmarks/v1.3.0-2026-12-14.md),
+1.4.0 is released ([v1.4.0](../benchmarks/v1.4.0-2026-12-15.md),
+[release check](../benchmarks/release-check-2026-12-15.md)): text a reader cannot see is left out
+by default (`--hidden-text=drop`: text in the colour of what is under it, text covered by opaque
+paint, and text in optional content that is off), and the report and the JSON output count it.
+`--format=html` writes a designed reading page, `--format=inspect` a redesigned layout view, and
+the command line has grouped help, hints after errors and a summary line on a terminal. Through
+the strict gate: odl 0.944 → 0.946 in its declared options (MHS 0.927 → 0.931). DocLayNet's
+furniture F1 fell (its test split 0.5080 → 0.5076), and its gate base was reset by decision of
+2026-12-14. The pass costs 1.3 % of the warm time and 1.8 % of the fresh time against 1.3.0
+(2,202 pages/s, 0.895 ms), accepted for the release. The bar holds: (c) as above; (d) 28 fuzz
+targets, 24.9 h, clean, ASan sweeps in five modes clean.
+
+1.3.0 was released ([v1.3.0](../benchmarks/v1.3.0-2026-12-14.md),
 [release check](../benchmarks/release-check-2026-12-14.md)): `--figures=png` writes captioned
 vector figures as images (D6), `--internal-links=keep` keeps links to places in the document as
 anchors, JSON lines and words carry their span in their block's Markdown, and the Python package
@@ -759,7 +771,7 @@ arXiv `table_teds`, open since 0.1.0, is 0.730 in READoc's declared options agai
 tool, NID and MHS above docling. (c): 2,207 pages/s warm, 0.912 ms fresh. (d): 25 fuzz targets,
 26.1 h, clean; ASan sweeps in three modes clean. (e): reported in the release check.
 
-- **M1 Reader:** met ([v0.0.10](../benchmarks/v0.0.10-2026-11-09.md), release checks). The 1.3.0
+- **M1 Reader:** met ([v0.0.10](../benchmarks/v0.0.10-2026-11-09.md), release checks). The 1.4.0
   campaign covered all 28 fuzz targets.
 - **M2 Text:** met ([v0.0.10](../benchmarks/v0.0.10-2026-11-09.md)).
 - **M3 Layout:** open: olmOCR `headers_footers` (0.890, docling 0.898), `long_tiny_text` in the
@@ -772,9 +784,9 @@ tool, NID and MHS above docling. (c): 2,207 pages/s warm, 0.912 ms fresh. (d): 2
 - **M6 Tagged:** open: construct F1 gate 0.98 ([v0.0.10](../benchmarks/v0.0.10-2026-11-09.md)).
 - **M7 Product:** front ends, Windows build, packaging, the speed bar, structured output, the C++
   API, library archives, the container image, the C ABI, Python wheels and the npm package done;
-  releases 0.1.0, 0.1.1, 0.2.0, 0.3.0, 0.4.0, 0.5.0, 1.0.0, 1.1.0, 1.2.0 and 1.3.0
-  ([v1.3.0](../benchmarks/v1.3.0-2026-12-14.md), [performance.md](performance.md)); Linux arm64
-  and macOS builds since 1.2.0.
+  releases 0.1.0, 0.1.1, 0.2.0, 0.3.0, 0.4.0, 0.5.0, 1.0.0, 1.1.0, 1.2.0, 1.3.0 and 1.4.0
+  ([v1.4.0](../benchmarks/v1.4.0-2026-12-15.md), [performance.md](performance.md)); Linux arm64
+  and macOS builds since 1.2.0; Homebrew and the npm registry since 1.4.0.
 - **M8 OCR/ML gate:** decided in [ocr_ml_decision.md](ocr_ml_decision.md) and built as the add-on
   `rayopdf-ocr` ([ocr-engine.md](ocr-engine.md),
   [baselines-scanned](../benchmarks/baselines-scanned-2026-11-07.md)), which reads tables drawn

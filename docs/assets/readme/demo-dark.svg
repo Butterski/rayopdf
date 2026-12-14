@@ -10,7 +10,7 @@
 <line x1="0.5" y1="40.5" x2="879.5" y2="40.5" stroke="#30363D"/>
 <text class="ui" x="440" y="25" font-size="13" text-anchor="middle" fill="#9198A1">rayopdf</text>
 <g class="r" style="animation-delay:0s;animation-duration:.5s;animation-timing-function:steps(40,end)"><text x="24" y="80" font-size="14" fill="#E6EDF3"><tspan fill="#3FB950" font-weight="700">$</tspan> rayopdf --convert d04-paper.pdf paper.md</text></g>
-<g class="r" style="animation-delay:0.6s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="106" font-size="14" fill="#E6EDF3"><tspan fill="#3FB950">✓</tspan> d04-paper.pdf → paper.md · 4 pages · 3.1 ms · 1 image</text></g>
+<g class="r" style="animation-delay:0.6s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="106" font-size="14" fill="#E6EDF3"><tspan fill="#3FB950">✓</tspan> d04-paper.pdf → paper.md · 4 pages · 3.2 ms · 1 image</text></g>
 <g class="r" style="animation-delay:1.2s;animation-duration:.5s;animation-timing-function:steps(19,end)"><text x="24" y="132" font-size="14" fill="#E6EDF3"><tspan fill="#3FB950" font-weight="700">$</tspan> head -n 12 paper.md</text></g>
 <g class="r" style="animation-delay:1.8s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="158" font-size="14" fill="#E6EDF3">Sentinel start D04.</text></g>
 <g class="r" style="animation-delay:2.4s;animation-duration:.15s;animation-timing-function:linear"><text x="24" y="184" font-size="14" fill="#E6EDF3"></text></g>
