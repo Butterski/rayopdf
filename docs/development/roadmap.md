@@ -402,7 +402,17 @@ Source: [algorithms §6.10](../research/algorithms.md#610-tagged-pdf-as-the-prim
   references `[n]`). A blank line between blocks (a line break between list items); pages
   separated by form feeds, one a page boundary, so that page N's text follows the (N-1)th.
 - HTML (`--format=html`, decided 2026-11-26; `WriteHtml` in `src/layout/markdown_writer.h`): one
-  HTML5 document, `<html lang>` from `/Lang`, `<title>` from `/Title`, no style and no script.
+  HTML5 document, `<html lang>` from `/Lang`, `<title>` from `/Title`, no script. Decided
+  2026-12-14 for 1.4, replacing "no style": a self-contained reading page. Its head has the
+  viewport, colour-scheme and generator meta tags, the author's, and one fixed `<style>` block
+  (a reading column, light and dark colours, sticky table headers, a print layout); no version
+  is written, so the bytes do not change with releases. With two or more headings of levels 1
+  to 3, a `<details class="toc">` contents comes first, linking each heading by its internal-link
+  anchor or a new `<a id="sN"></a>`; the text is in `<main><article>`; a title-less PDF takes the
+  first heading's text. An image or table next to a caption paragraph (`BlockRole::Caption`) is a
+  `<figure>` with `<figcaption>`; tables sit in `<div class="table-wrap">`; a note's first
+  reference has the id `fnref-N` and the note links back to it. Heading tags stay bare `<hN>`,
+  paragraphs `<p>`, and `<img>` and table bytes are those of the Markdown writer.
   The Markdown's blocks as elements (`<h1>`-`<h6>`, `<p>`, `<ul>`/`<ol start>` nested by depth
   with a list item's paragraphs inside it, `<pre><code>`, `<blockquote>` with an alert's class
   `alert-KIND`, tables as `--tables` writes HTML tables, `<img src alt>`, comments as HTML

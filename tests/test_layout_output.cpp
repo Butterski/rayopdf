@@ -9,7 +9,9 @@
 #include "check.h"
 #include "exact_builder.h"
 #include "pdf_builder.h"
+#include "test_files.h"
 
+#include "common/file.h"
 #include "common/utf8.h"
 #include "layout/convert.h"
 #include "layout/page.h"
@@ -1152,12 +1154,20 @@ std::vector<PageData> ScriptLinkPage() {
 void TestHtml() {
     const std::string styled = Run(StyledPage, HtmlSettings());
     Show("html", styled);
-    RAYOPDF_CHECK(styled == "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title></title>\n</head>\n<body>\n"
-                            "<p>Plain words with <strong>strong</strong> and <em>slanted</em> text on the "
-                            "<a href=\"https://example.org/\">website</a> of the 1<sup>st</sup> "
-                            "edition.<sup><a href=\"#fn-1\">1</a></sup></p>\n"
-                            "<section class=\"footnotes\">\n<ol>\n<li value=\"1\" id=\"fn-1\">Smith, Collected Essays, "
-                            "2020.</li>\n</ol>\n</section>\n</body>\n</html>\n",
+    const size_t style = styled.find("<style>\n"), styleEnd = styled.find("</style>\n");
+    RAYOPDF_CHECK(style != std::string::npos && styleEnd != std::string::npos &&
+                      styled.substr(0, style) ==
+                          "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title></title>\n"
+                          "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                          "<meta name=\"color-scheme\" content=\"light dark\">\n<meta name=\"generator\" content=\"RayoPDF\">\n" &&
+                      styled.substr(styleEnd) ==
+                          "</style>\n</head>\n<body>\n<main>\n<article>\n"
+                          "<p>Plain words with <strong>strong</strong> and <em>slanted</em> text on the "
+                          "<a href=\"https://example.org/\">website</a> of the 1<sup>st</sup> "
+                          "edition.<sup><a id=\"fnref-1\"></a><a href=\"#fn-1\">1</a></sup></p>\n"
+                          "<section class=\"footnotes\">\n<ol>\n<li value=\"1\" id=\"fn-1\">Smith, Collected Essays, "
+                          "2020. <a class=\"back\" href=\"#fnref-1\" aria-label=\"Back to the text\">\xE2\x86\xA9</a></li>\n"
+                          "</ol>\n</section>\n</article>\n</main>\n</body>\n</html>\n",
                   2674);
     OutputSettings html = HtmlSettings();
     html.tables = TableFormat::Html;
@@ -1170,9 +1180,9 @@ void TestHtml() {
         return at == std::string::npos ? std::string() : s.substr(at, s.find("</table>") + 8 - at);
     };
     RAYOPDF_CHECK(!table(md).empty() && table(page) == table(md) &&
-                      Contains(page, "<p>Intro text before the table.</p>\n<table>"),
+                      Contains(page, "<p>Intro text before the table.</p>\n<div class=\"table-wrap\">\n<table>"),
                   2675);
-    RAYOPDF_CHECK(Contains(Run(BulletPage, HtmlSettings()), "<body>\n<ul>\n<li>first item</li>\n<li>second item</li>\n</ul>\n</body>"),
+    RAYOPDF_CHECK(Contains(Run(BulletPage, HtmlSettings()), "<article>\n<ul>\n<li>first item</li>\n<li>second item</li>\n</ul>\n</article>"),
                   2676);
     RAYOPDF_CHECK(Contains(Run(RawTextPages, HtmlSettings()), "<p>Costs * 3 rose by 5_000 &lt;now&gt; &amp; [a](b) at `noon`.</p>"),
                   2677);
@@ -1534,6 +1544,130 @@ void TestJsonSpans() {
     RAYOPDF_CHECK(SpanText(words, "\xE2\x86\xA9") == "" && SpanText(words, "Smith,") == "Smith,", 2958);
 }
 
+// Two headings, each with a paragraph.
+std::vector<PageData> TwoHeadingPage() {
+    std::vector<PageData> pages{NewPage(1)};
+    AddText(pages[0], "Annual Review", 72, 740, 24);
+    AddText(pages[0], "The year brought steady growth across every region.", 72, 700, 10);
+    AddText(pages[0], "Regional Results", 72, 640, 24);
+    AddText(pages[0], "Every region grew faster than the year before.", 72, 600, 10);
+    return pages;
+}
+
+// --format=html of a one-page PDF: a paragraph, a grey 40-pixel image drawn 200 points wide, the
+// caption "Figure 1. Growth of the series." under it (`above` false) or over it, and a paragraph
+// after; the image written to a temporary folder (removed) and linked as media/p1-1.png.
+std::string FigureHtml(bool above) {
+    Test::PdfBuilder b;
+    const int catalog = b.Reserve();
+    const int pages = b.Reserve();
+    const int photo = b.AddStream("/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Width 40 "
+                                  "/Height 40",
+                                  std::string(1600, '\x70'));
+    const std::string caption = std::string("BT /F1 10 Tf 150 ") + (above ? "665" : "435") +
+                                " Td (Figure 1. Growth of the series.) Tj ET\n";
+    const int content = b.AddFlateStream("", "BT /F1 12 Tf 72 720 Td (The figure shows the growth of the series.) Tj ET\n"
+                                             "q 200 0 0 200 150 450 cm /Ph Do Q\n" +
+                                                 caption + "BT /F1 12 Tf 72 380 Td (The text goes on after it.) Tj ET");
+    const int page = b.Add("<< /Type /Page /Parent " + std::to_string(pages) + " 0 R /MediaBox [0 0 612 792] /Resources "
+                           "<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /Ph " +
+                           std::to_string(photo) + " 0 R >> >> /Contents " + std::to_string(content) + " 0 R >>");
+    b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R >>");
+    b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
+    std::unique_ptr<Document> doc;
+    const std::string pdf = b.Build(catalog);
+    RAYOPDF_CHECK(Document::Open(pdf, "", doc) == OpenStatus::Ok, 3153);
+    std::string directory;
+    RAYOPDF_CHECK(TestFiles::MakeTemporaryDirectory("rayopdf-test-reader-", directory), 3153);
+    ConvertOptions options;
+    options.ocr.mode = OcrMode::Off;
+    options.format = OutputFormat::Html;
+    options.imageDirectory = directory + "/images";
+    options.imageLinkPrefix = "media/";
+    std::string html;
+    ConvertReport report;
+    Convert(*doc, options, html, report);
+    TestFiles::RemoveFile(options.imageDirectory + "/p1-1.png");
+    File::RemoveEmptyDirectory(options.imageDirectory);
+    File::RemoveEmptyDirectory(directory);
+    return html;
+}
+
+// The ruled table of TablePage moved down 40 points, with the caption "Table 1. Values of the
+// test." over it, set apart from the paragraph before.
+std::vector<PageData> CaptionedTablePage() {
+    std::vector<PageData> pages = TablePage();
+    PageData& page = pages[0];
+    const size_t intro = std::string_view("Intro text before the table.").size();
+    for (size_t i = intro; i < page.glyphs.size(); ++i) page.glyphs[i].vb -= 40, page.glyphs[i].vt -= 40, page.glyphs[i].v -= 40;
+    for (Ruling& r : page.rulings) r.y0 -= 40, r.y1 -= 40;
+    AddText(page, "Table 1. Values of the test.", 72, 690, 9);
+    return pages;
+}
+
+// --format=html as a reading page: contents for two or more headings (their internal-link anchor
+// ids reused), figures and tables with their captions, footnote back links, a style block, no
+// script and no version.
+void TestHtmlReader() {
+    const std::string two = Run(TwoHeadingPage, HtmlSettings());
+    Show("html contents", two);
+    RAYOPDF_CHECK(Contains(two, "<body class=\"toc\">\n<details class=\"toc\" open>\n<summary>Contents</summary>\n"
+                                "<nav class=\"toc\" aria-label=\"Contents\">\n<ol>\n<li class=\"l2\"><a href=\"#s1\">Annual "
+                                "Review</a></li>\n<li class=\"l2\"><a href=\"#s2\">Regional Results</a></li>\n</ol>\n</nav>\n"
+                                "</details>\n<main>\n<article>\n<h2><a id=\"s1\"></a>Annual Review</h2>\n") &&
+                      Contains(two, "<h2><a id=\"s2\"></a>Regional Results</h2>") &&
+                      Contains(two, "<title>Annual Review</title>") && AnchorsFound(two),
+                  3150);
+    const std::string one = Run(HeadingPage, HtmlSettings());
+    RAYOPDF_CHECK(Contains(one, "<body>\n<main>\n<article>\n<h1>Annual Review</h1>\n") && !Contains(one, "<details") &&
+                      !Contains(one, "<nav") && Contains(one, "<title>Annual Review</title>"),
+                  3151);
+    const auto crossHeadings = [] {
+        std::vector<PageData> pages = CrossPages();
+        AddText(pages[0], "Overview", 72, 760, 24);
+        return pages;
+    };
+    const std::string cross = Run(crossHeadings, LinkSettings(OutputFormat::Html));
+    Show("html contents with anchors", cross);
+    RAYOPDF_CHECK(Contains(cross, "<a href=\"#s1\">Overview</a></li>\n") && Contains(cross, "<a href=\"#p2-1\">Results</a></li>\n") &&
+                      Contains(cross, "<h2><a id=\"p2-1\"></a>Results</h2>") && Contains(cross, "<a id=\"s1\"></a>Overview") &&
+                      !Contains(cross, "id=\"s2\"") && AnchorsFound(cross),
+                  3152);
+    // The <img> as AppendImageTag writes it (python/rayopdf/integrations/_images.py matches it).
+    const std::string below = FigureHtml(false);
+    Show("html figure", below);
+    RAYOPDF_CHECK(Contains(below, "<figure>\n<p><img src=\"media/p1-1.png\" alt=\"\"></p>\n<figcaption>Figure 1. Growth "
+                                  "of the series.</figcaption>\n</figure>\n"),
+                  3153);
+    const std::string above = FigureHtml(true);
+    Show("html figure caption first", above);
+    RAYOPDF_CHECK(Contains(above, "<figure>\n<figcaption>Figure 1. Growth of the series.</figcaption>\n"
+                                  "<p><img src=\"media/p1-1.png\" alt=\"\"></p>\n</figure>\n"),
+                  3154);
+    const std::string table = Run(TablePage, HtmlSettings());
+    RAYOPDF_CHECK(Contains(table, "</p>\n<div class=\"table-wrap\">\n<table>") &&
+                      Contains(table, "</table>\n</div>\n<p>Closing text after the table.</p>") && !Contains(table, "<figure"),
+                  3155);
+    const std::string captioned = Run(CaptionedTablePage, HtmlSettings());
+    Show("html table figure", captioned);
+    RAYOPDF_CHECK(Contains(captioned, "<figure class=\"table\">\n<figcaption>Table 1. Values of the test.</figcaption>\n"
+                                      "<div class=\"table-wrap\">\n<table>") &&
+                      Contains(captioned, "</table>\n</div>\n</figure>\n"),
+                  3156);
+    const std::string notes = Run(NotePages, HtmlSettings());
+    Show("html footnote back link", notes);
+    RAYOPDF_CHECK(Count(notes, "<a id=\"fnref-1\"></a>") == 1 &&
+                      Contains(notes, "<a class=\"back\" href=\"#fnref-1\" aria-label=\"Back to the text\">") &&
+                      Contains(notes, "<a href=\"#fn-1\">1</a>") && Contains(notes, "<li value=\"1\" id=\"fn-1\">"),
+                  3157);
+    const std::string styled = Run(StyledPage, HtmlSettings());
+    RAYOPDF_CHECK(Count(styled, "<style>\n") == 1 && Contains(styled, "@media (prefers-color-scheme:dark)") &&
+                      Contains(styled, "@media print") && !Contains(styled, "<script") && !Contains(two, "<script"),
+                  3158);
+    RAYOPDF_CHECK(!Contains(styled, RAYOPDF_VERSION) && !Contains(two, RAYOPDF_VERSION) && !Contains(cross, RAYOPDF_VERSION),
+                  3159);
+}
+
 } // namespace
 
 int main() {
@@ -1559,6 +1693,7 @@ int main() {
     TestRoles();
     TestText();
     TestHtml();
+    TestHtmlReader();
     TestLimitsReported();
     TestMarkedTextBudget();
     TestInternalLinks();

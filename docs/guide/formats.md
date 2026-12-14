@@ -258,18 +258,33 @@ one. With `--math=latex` formulas are written as `$…$` and `$$…$$`.
 rayopdf --convert paper.pdf paper.html --format=html
 ```
 
-One HTML5 page (no style, no script) with the blocks of the Markdown as elements:
+One self-contained HTML5 reading page: the blocks of the Markdown as elements, a style block, no
+script and no external file other than the images. The page sets the text in a reading column,
+follows the reader's light or dark colour scheme, scrolls wide tables inside their frame with the
+header row kept in view, and has a print layout. It carries no version, so a new release writes
+the same bytes for the same input.
 
-- `<html lang>` from the PDF's language (`/Lang`) and `<title>` from its title;
-- headings `<h1>`–`<h6>`, paragraphs `<p>`, code blocks `<pre><code>`;
+- `<html lang>` from the PDF's language (`/Lang`); `<title>` from its title, else the first
+  heading's text; `<meta name="author">` from its author;
+- contents when the document has two or more headings of levels 1 to 3: a `<details class="toc">`
+  list linking each heading (beside the text on a wide screen, above it otherwise). A heading
+  links by its `--internal-links=keep` anchor, else by an anchor `<a id="sN"></a>` written first
+  inside it;
+- the text in `<main><article>`: headings `<h1>` to `<h6>`, paragraphs `<p>`, code blocks
+  `<pre><code>`;
 - lists `<ul>` and `<ol start>`, nested by depth, a list item's further paragraphs inside it, task
   items with a disabled check box;
 - block quotes `<blockquote>`; an alert's has the class `alert-note`, `alert-tip`,
   `alert-important`, `alert-warning` or `alert-caution`;
-- tables as the HTML tables of the Markdown output (`--tables=html` spaces their cells);
+- tables as the HTML tables of the Markdown output (`--tables=html` spaces their cells), each in
+  a `<div class="table-wrap">`;
 - written images as `<img src alt>`, and the comments of the Markdown as HTML comments;
+- an image or table next to its caption (a paragraph that starts like "Figure 1." or "Table 2:",
+  or the structure tree's caption) in a `<figure>` with the caption as `<figcaption>`, in the
+  order of the document;
 - footnotes at the end, in `<section class="footnotes">` as a numbered list whose items have the ids
-  `fn-N` the references `<sup><a href="#fn-N">N</a></sup>` link to.
+  `fn-N` the references `<sup><a href="#fn-N">N</a></sup>` link to; the first reference to a note
+  carries the id `fnref-N`, and the note ends with a link back to it.
 
 Inside a block the words are those of the Markdown, with tags in place of its markup:
 `<strong>`, `<em>`, `<code>`, `<del>`, `<a href>`, `<sup>` and `<sub>`; text is HTML-escaped

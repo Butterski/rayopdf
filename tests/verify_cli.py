@@ -640,16 +640,25 @@ def check_text(c: Checker, work: Path, hello: str) -> None:
 
 
 def check_html(c: Checker, work: Path, hello: str) -> None:
-    """--format=html: one HTML5 document without a script, a heading element for each Markdown
-    heading; --batch writes NAME.html; a serve answer carries the string "html"."""
+    """--format=html: one HTML5 reading page with a style block (dark colours too) and no script,
+    a heading element for each Markdown heading, contents for two headings; --batch writes
+    NAME.html; a serve answer carries the string "html"."""
     pages = str(work / "pages.pdf")
     markdown = c.run("--convert", pages, "-").stdout.decode("utf-8")
     r = c.run("--convert", pages, "-", "--format=html")
     html = r.stdout.decode("utf-8")
     headings = sum(1 for line in markdown.splitlines() if line.startswith("#"))
     c.check("html output", r.returncode == 0 and html.startswith("<!DOCTYPE html>\n<html") and
-            html.endswith("</body>\n</html>\n") and "<script" not in html and
+            html.endswith("</body>\n</html>\n") and "<script" not in html and "<style>" in html and
+            "prefers-color-scheme:dark" in html and
             sum(html.count(f"<h{n}>") for n in range(1, 7)) == headings, repr(html[:300]))
+    two = c.write("two-headings.pdf", build_pdf(
+        b"BT /F1 24 Tf 72 740 Td (Annual Review) Tj ET BT /F1 10 Tf 72 700 Td (The year brought steady growth across every region.) Tj ET "
+        b"BT /F1 24 Tf 72 640 Td (Regional Results) Tj ET BT /F1 10 Tf 72 600 Td (Every region grew faster than the year before.) Tj ET"))
+    r = c.run("--convert", str(two), "-", "--format=html")
+    html = r.stdout.decode("utf-8")
+    c.check("html contents for two headings", r.returncode == 0 and '<details class="toc" open>' in html and
+            html.count('<li class="l') == 2, repr(html[-600:]))
     source = work / "html-in"
     source.mkdir()
     (source / "hello.pdf").write_bytes(Path(hello).read_bytes())

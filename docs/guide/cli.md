@@ -89,7 +89,7 @@ curl -s https://example.org/report.pdf | rayopdf --convert - report.md
 | `--chunk-by=page` | With chunks: a chunk also ends at every page (default `size`: by size and headings only). |
 | `--format=inspect` | One HTML file that draws each page: its lines, its blocks numbered in reading order, removed headers and footers struck through, table cells and images. Open it in a browser. |
 | `--format=text` | Plain text without markup: headings and paragraphs as their text, list markers kept, code without fences, a table one row a line with its cells separated by tabs, footnotes `[n] text` at the end. Pages are separated by form feeds. |
-| `--format=html` | The document as one HTML5 page: headings, paragraphs with their emphasis, code and links, nested lists, code blocks, block quotes, tables, images and footnotes; `lang` and `<title>` from the PDF's metadata. |
+| `--format=html` | The document as one self-contained HTML5 reading page, styled for light and dark screens and for print, without script: headings, paragraphs with their emphasis, code and links, nested lists, code blocks, block quotes, tables, figures with their captions and footnotes with links back to the text; contents when there are two or more headings; `lang`, `<title>` and the author from the PDF's metadata. |
 | `--page-markers` | Markdown only: write `<!-- page N -->` before each page's Markdown. |
 | `--front-matter` | Markdown only: start with YAML front matter from the PDF's metadata (title, author, dates, language, page count). |
 

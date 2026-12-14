@@ -144,7 +144,7 @@ void PrintUsage(std::FILE* out) {
         "                     pages, boxes, blocks, Markdown); inspect: an HTML page drawing\n"
         "                     each page's lines, blocks in reading order, cells and images;\n"
         "                     text: plain text without markup, pages separated by form feeds;\n"
-        "                     html: the document as one HTML5 file\n"
+        "                     html: a self-contained HTML5 reading page\n"
         "  --chunk-chars=N    chunks: at most N bytes of Markdown a chunk (256 to 1000000,\n"
         "                     default 4000; a longer block is split)\n"
         "  --chunk-overlap=N  chunks: each chunk begins with up to N bytes of the one before,\n"

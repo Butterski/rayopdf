@@ -14,7 +14,7 @@
 // the speed reserve 2450-2469, headings 2500-2549, dehyphenation and line joins 2585-2599, forms
 // and annotations 2600-2649, monospace font names and table structure 2800-2849, rendered figures
 // 2850-2899, internal links 2900-2949, JSON spans 2950-2999, layout 3000-3049, hidden text
-// 3050-3099).
+// 3050-3099, terminal output 3100-3149, reader HTML and layout view 3150-3199).
 // An exit status has 8 bits, so codes past 255 leave the process as code % 256, and as 1 when that
 // would be 0.
 #pragma once

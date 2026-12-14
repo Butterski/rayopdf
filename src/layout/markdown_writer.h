@@ -143,19 +143,26 @@ void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& blocks, 
 void WriteText(const std::vector<PageData>& pages, const BlockList& blocks, std::string& out, WriteCounts& counts,
                MathMode math = MathMode::Unicode, const WriteSettings& settings = {});
 
-// Appends the blocks as one HTML5 document (--format=html): `<html lang>` from the metadata's
-// language and `<title>` from its title (`metadata` null: neither), then the body: headings
-// <h1>-<h6>, paragraphs <p>, lists <ul>/<ol start> nested by depth with a list item's own
+// Appends the blocks as one self-contained HTML5 reading page (--format=html): `<html lang>` from
+// the metadata's language, `<title>` from its title (else the first heading's text), the viewport,
+// colour-scheme and generator meta tags, the author's meta tag, a <style> block (no script and
+// no version, so the bytes do not change with releases); in the body, when there are two or more
+// headings of levels 1 to 3, a <details class="toc"> contents linking each (to its internal-link
+// anchor, else to an `<a id="sN"></a>` written first in the heading), then <main><article> with
+// headings <h1>-<h6>, paragraphs <p>, lists <ul>/<ol start> nested by depth with a list item's own
 // paragraphs inside it and task items with a disabled check box, code <pre><code>, block quotes
 // <blockquote> (an alert's with class "alert-note", "alert-tip", ...), tables as WriteHtmlTable
-// writes them (as `--tables=html` does with `settings.tables` Html, else unspaced), written
-// images as <img src alt> in a <p>, comments as WriteMarkdown's, and the footnotes last in
-// <section class="footnotes"><ol> as <li value="n" id="fn-n">. The inline text as WriteMarkdown
-// writes it, with <strong>, <em>, <code>, <del>, <a href> (no href for a javascript:, vbscript:
-// or data: target; a link whose text is its URL stays a link), <sup>, <sub>, references
-// <sup><a href="#fn-n">n</a></sup> and inline images <img>, HTML-escaped (no Markdown escapes,
-// no flanking repair); with MathMode::Latex formulas as \(…\) and \[…\]. `settings.plain`
-// writes no inline markup, as in WriteMarkdown; page markers do not apply.
+// writes them (as `--tables=html` does with `settings.tables` Html, else unspaced) inside
+// <div class="table-wrap">, written images as <img src alt> in a <p>, an image or table next to a
+// caption paragraph (BlockRole::Caption) in a <figure> with the caption as <figcaption>, comments
+// as WriteMarkdown's, and the footnotes last in <section class="footnotes"><ol> as
+// <li value="n" id="fn-n">, a referenced one ending in a link back to its first reference. The
+// inline text as WriteMarkdown writes it, with <strong>, <em>, <code>, <del>, <a href> (no href
+// for a javascript:, vbscript: or data: target; a link whose text is its URL stays a link), <sup>,
+// <sub>, references <sup><a href="#fn-n">n</a></sup> (the first to a note with
+// `<a id="fnref-n"></a>` before its link) and inline images <img>, HTML-escaped (no Markdown
+// escapes, no flanking repair); with MathMode::Latex formulas as \(…\) and \[…\].
+// `settings.plain` writes no inline markup, as in WriteMarkdown; page markers do not apply.
 void WriteHtml(const std::vector<PageData>& pages, const BlockList& blocks, bool repaired,
                const DocumentMetadata* metadata, std::string& out, WriteCounts& counts,
                MathMode math = MathMode::Unicode, const WriteSettings& settings = {});

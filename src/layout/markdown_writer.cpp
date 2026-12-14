@@ -300,6 +300,10 @@ public:
 
     // Internal links are written (WriteSettings::anchors): a "#" link's closing bracket follows it.
     void SetInternalLinks(bool on) { internalLinks_ = on; }
+    // WriteHtml: whether a reference to note `number` was written (its first has id "fnref-N").
+    bool NoteReferenced(uint32_t number) const {
+        return std::find(notesReferenced_.begin(), notesReferenced_.end(), number) != notesReferenced_.end();
+    }
     // The block's text as one Markdown line; `styles` writes emphasis, code spans and links.
     void Inline(const Block& block, bool styles);
     // Inline's words after StyleWords (and FindFormulas): runs of one style and script, links,
@@ -426,6 +430,7 @@ private:
     // WriteHtml: styles, links, scripts, note references, images and formulas (\(…\), \[…\]) as
     // HTML, text HTML-escaped, no flanking repair.
     bool html_ = false;
+    std::vector<uint32_t> notesReferenced_;  // WriteHtml: the note numbers referenced so far
     const std::string_view* opens_ = kDelimiters;   // a style's opening delimiter, or tag
     const std::string_view* closes_ = kDelimiters;  // its closing one
     // A formula's delimiters: $…$ and $$…$$, in HTML \(…\) and \[…\]; its LaTeX HTML-escaped.
@@ -1859,7 +1864,12 @@ void Writer::WriteWords(const Block& block) {
                     SetStyle(static_cast<uint8_t>(open() & ~kStyleCode), k);
                     if (html_) {
                         const std::string n = std::to_string(number);
-                        out_ += "<sup><a href=\"#fn-" + n + "\">" + n + "</a></sup>";
+                        if (NoteReferenced(number)) {
+                            out_ += "<sup><a href=\"#fn-" + n + "\">" + n + "</a></sup>";
+                        } else {
+                            notesReferenced_.push_back(number);
+                            out_ += "<sup><a id=\"fnref-" + n + "\"></a><a href=\"#fn-" + n + "\">" + n + "</a></sup>";
+                        }
                     } else if (text_) {
                         out_.push_back('[');
                         out_.append(std::to_string(number));
@@ -2367,6 +2377,120 @@ void AnchorTable(std::string& out, size_t from, const BlockAnchor& anchor, bool 
     out.insert(at, text);
 }
 
+// The JSON output's "role" of `block`, whose Markdown is `md`: what the structure tree gives (a
+// Caption); kept furniture's kind (Line::reserved, FurnitureKind); in LaTeX mode a paragraph
+// written as a display formula ($$…$$); on the untagged path a paragraph whose first line is a
+// float's caption (IsFloatCaption). `text` is scratch.
+BlockRole RoleOf(const std::vector<PageData>& pages, const BlockList& list, const Block& block, std::string_view md,
+                 MathMode math, std::string& text) {
+    if (block.role != 0) return static_cast<BlockRole>(block.role);
+    if (block.kind == BlockKind::Comment || block.count == 0) return BlockRole::None;
+    const BlockLine& ref = list.lines[block.first];
+    const PageData& page = pages[ref.page];
+    const Line& first = page.lines[ref.line];
+    if ((first.flags & kLineFurniture) && first.reserved != 0) return static_cast<BlockRole>(first.reserved);
+    if (block.kind != BlockKind::Paragraph) return BlockRole::None;
+    if (math == MathMode::Latex) {
+        while (md.size() >= 2 && md[0] == '>' && md[1] == ' ') md.remove_prefix(2);
+        while (!md.empty() && md[0] == ' ') md.remove_prefix(1);
+        md.remove_prefix(AnchorLength(md));
+        if (md.substr(0, 2) == "$$") return BlockRole::Formula;
+    }
+    if (list.tagged || first.count == 0) return BlockRole::None;
+    return IsFloatCaption(LineView(page, first, text, ref.skip)) ? BlockRole::Caption : BlockRole::None;
+}
+
+const char* RoleName(BlockRole role) {
+    switch (role) {
+    case BlockRole::Caption: return "caption";
+    case BlockRole::Formula: return "formula";
+    case BlockRole::PageHeader: return "page_header";
+    case BlockRole::PageFooter: return "page_footer";
+    case BlockRole::PageNumber: return "page_number";
+    case BlockRole::None: break;
+    }
+    return nullptr;
+}
+
+// Appends `html` without its tags: with `links` only the links' (`<a …>`, `</a>`), else every tag.
+void AppendWithoutTags(std::string& out, std::string_view html, bool links) {
+    for (size_t at = 0; at < html.size();) {
+        const size_t open = html.find('<', at);
+        const size_t end = open == std::string_view::npos ? std::string_view::npos : html.find('>', open);
+        if (end == std::string_view::npos) {
+            out.append(html.substr(at));
+            break;
+        }
+        const std::string_view tag = html.substr(open, end + 1 - open);
+        const bool drop = !links || tag == "<a>" || tag == "</a>" || tag.substr(0, 3) == "<a ";
+        out.append(html.substr(at, (drop ? open : end + 1) - at));
+        at = end + 1;
+    }
+}
+
+// WriteHtml's style sheet: a reading column, light and dark colours, the contents beside the text
+// on a wide screen, wide tables scrolled in their frame, and a print layout.
+constexpr const char* kReaderStyle =
+    R"css(:root{color-scheme:light dark;--bg:#fbfaf7;--fg:#1d2026;--muted:#5b6370;--rule:#e4e0d6;--soft:#f3f0e8;--link:#0a58ca;--note:#0a58ca;--tip:#1a7f37;--important:#7c3aed;--warning:#9a6700;--caution:#cf222e}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--fg:#e8e5de;--muted:#9aa2ad;--rule:#2b3038;--soft:#1b1f25;--link:#7cb4ff;--note:#7cb4ff;--tip:#56d364;--important:#b69cff;--warning:#e3b341;--caution:#ff7b72}}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.7 ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Charter,Georgia,serif}
+main{max-width:44rem;margin:0 auto;padding:3.5rem 1.5rem 6rem}
+details.toc{max-width:44rem;margin:0 auto;padding:1.5rem 1.5rem 0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+details.toc summary{cursor:pointer;color:var(--muted);font-weight:600;letter-spacing:.05em;text-transform:uppercase;font-size:.78rem}
+nav.toc ol{list-style:none;margin:.75rem 0 0;padding:0}
+nav.toc li{margin:.2rem 0}
+nav.toc li.l2{padding-left:.9rem}
+nav.toc li.l3{padding-left:1.8rem;font-size:.92em}
+nav.toc a{color:var(--muted);text-decoration:none}
+nav.toc a:hover{color:var(--fg)}
+@media (min-width:76rem){body.toc{display:grid;grid-template-columns:15rem minmax(0,44rem);column-gap:4rem;justify-content:center}details.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;margin:0;padding:3.5rem 0 2rem}details.toc summary{pointer-events:none;list-style:none}details.toc summary::-webkit-details-marker{display:none}body.toc main{margin:0;padding-left:0;padding-right:0}}
+h1,h2,h3,h4,h5,h6{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.25;letter-spacing:-.012em;margin:2.4em 0 .7em;text-wrap:balance}
+h1{font-size:2.15rem;letter-spacing:-.02em}
+h2{font-size:1.5rem;padding-bottom:.3em;border-bottom:1px solid var(--rule)}
+h3{font-size:1.22rem}
+h4{font-size:1.05rem}
+h5,h6{font-size:.95rem;color:var(--muted)}
+article>:first-child{margin-top:0}
+p,ul,ol,blockquote,pre,figure,.table-wrap{margin:0 0 1.15em}
+p{text-wrap:pretty}
+article{overflow-wrap:break-word}
+a{color:var(--link);text-decoration-thickness:.06em;text-underline-offset:.18em}
+code,pre{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;font-size:.86em}
+code{background:var(--soft);padding:.12em .35em;border-radius:5px}
+pre{background:var(--soft);padding:1rem 1.15rem;border-radius:10px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;font-size:1em}
+ul,ol{padding-left:1.5em}
+li{margin:.3em 0}
+li>p{margin:.4em 0}
+input[type=checkbox]{margin:0 .45em 0 0}
+blockquote{padding:.1em 0 .1em 1.2em;border-left:3px solid var(--rule);color:var(--muted)}
+blockquote[class^=alert-]{color:var(--fg);border-left-width:4px;padding:.6em 1em;background:var(--soft);border-radius:0 8px 8px 0}
+blockquote[class^=alert-]::before{display:block;font:600 .78rem/1.4 system-ui,sans-serif;letter-spacing:.05em;text-transform:uppercase;margin-bottom:.3em}
+blockquote.alert-note{border-left-color:var(--note)}blockquote.alert-note::before{content:"Note";color:var(--note)}
+blockquote.alert-tip{border-left-color:var(--tip)}blockquote.alert-tip::before{content:"Tip";color:var(--tip)}
+blockquote.alert-important{border-left-color:var(--important)}blockquote.alert-important::before{content:"Important";color:var(--important)}
+blockquote.alert-warning{border-left-color:var(--warning)}blockquote.alert-warning::before{content:"Warning";color:var(--warning)}
+blockquote.alert-caution{border-left-color:var(--caution)}blockquote.alert-caution::before{content:"Caution";color:var(--caution)}
+img{max-width:100%;height:auto;border-radius:6px}
+figure{margin:2em 0;text-align:center}
+figure>p{margin:0}
+figure.table{text-align:left}
+figcaption{margin:.7em 0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--muted);text-align:left}
+.table-wrap{overflow:auto;max-height:85vh;border:1px solid var(--rule);border-radius:10px}
+table{border-collapse:collapse;width:100%;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+th,td{padding:.55em .8em;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{position:sticky;top:0;z-index:1;background:var(--soft);font-weight:600}
+tr:last-child>td{border-bottom:0}
+sup{line-height:0}sup a{text-decoration:none;padding:0 .1em}
+section.footnotes{margin-top:3.5em;padding-top:1.2em;border-top:1px solid var(--rule);font-size:.88em;color:var(--muted)}
+section.footnotes li{margin:.5em 0}
+a.back{text-decoration:none;margin-left:.35em}
+@media (max-width:40rem){body{font-size:17px}main{padding:2rem 1.1rem 4rem}h1{font-size:1.8rem}h2{font-size:1.35rem}}
+@media print{body{background:#fff;color:#000;font-size:11pt}details.toc{display:none}body.toc{display:block}main{max-width:none;padding:0}a{color:inherit;text-decoration:none}pre,figure,table,blockquote{break-inside:avoid}h1,h2,h3,h4{break-after:avoid}.table-wrap{max-height:none;overflow:visible;border:0}th{position:static;background:none}}
+)css";
+
 } // namespace
 
 void WriteMarkdown(const std::vector<PageData>& pages, const BlockList& list, bool repaired, std::string& out,
@@ -2755,21 +2879,68 @@ void WriteText(const std::vector<PageData>& pages, const BlockList& list, std::s
 }
 
 void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool repaired, const DocumentMetadata* metadata,
-               std::string& out, WriteCounts& counts, MathMode math, const WriteSettings& settings) {
+               std::string& document, WriteCounts& counts, MathMode math, const WriteSettings& settings) {
+    // The body goes to `out` first: the head's title and the contents come from its headings.
+    std::string out;
     Writer writer(pages, list, out, counts, math, settings.plain, settings.smallCaps == SmallCaps::Lower, Dialect::Html);
     writer.SetInternalLinks(settings.anchors != nullptr);
     AnchorCursor anchors(settings.anchors);
     const bool styles = !settings.plain;
-    out += "<!DOCTYPE html>\n<html";
-    if (metadata && !metadata->language.empty()) {
-        out += " lang=\"";
-        AppendAttribute(out, metadata->language);
-        out.push_back('"');
+    const size_t n = list.blocks.size();
+    // Figures: a written image (outside quotes) or a table with a caption paragraph next to it;
+    // `caption[i]` is figure i's caption block (n: none), `claimed` marks the captions taken.
+    std::string scratch;
+    const auto figure = [&](size_t i) {
+        const Block& block = list.blocks[i];
+        if (block.count == 0) return false;
+        if (block.kind == BlockKind::Image) {
+            const BlockLine& first = list.lines[block.first];
+            const PageData& page = pages[first.page];
+            return block.quote == 0 && page.images[page.lines[first.line].first].state == ImageState::Written;
+        }
+        if (block.kind != BlockKind::Table) return false;
+        for (uint32_t bl = block.first; bl < block.first + block.count; ++bl)
+            if (pages[list.lines[bl].page].lines[list.lines[bl].line].flags & kLineTableAnchor) return true;
+        return false;
+    };
+    const auto isCaption = [&](size_t i) {
+        const Block& block = list.blocks[i];
+        return block.kind == BlockKind::Paragraph && block.count != 0 && block.quote == 0 && !block.listParagraph &&
+               RoleOf(pages, list, block, {}, MathMode::Unicode, scratch) == BlockRole::Caption;
+    };
+    std::vector<uint32_t> caption;
+    std::vector<uint8_t> claimed;
+    size_t contentsHeadings = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const Block& block = list.blocks[i];
+        if (block.kind == BlockKind::Heading && block.count != 0 && block.level <= 3) ++contentsHeadings;
+        if ((block.kind != BlockKind::Image && block.kind != BlockKind::Table) || !figure(i)) continue;
+        // The paragraph before, unless the figure before took it; else the one after.
+        uint32_t c = static_cast<uint32_t>(n);
+        if (i > 0 && (claimed.empty() || !claimed[i - 1]) && isCaption(i - 1))
+            c = static_cast<uint32_t>(i - 1);
+        else if (i + 1 < n && isCaption(i + 1))
+            c = static_cast<uint32_t>(i + 1);
+        if (c == n) continue;
+        if (caption.empty()) {
+            caption.assign(n, static_cast<uint32_t>(n));
+            claimed.assign(n, 0);
+        }
+        caption[i] = c;
+        claimed[c] = 1;
     }
-    out += ">\n<head>\n<meta charset=\"utf-8\">\n<title>";
-    if (metadata) AppendHtmlEscaped(metadata->title, out);
-    out += "</title>\n</head>\n<body>\n";
-    if (repaired) out += "<!-- rayopdf: the file was damaged and has been repaired; text may be missing -->\n";
+    // The contents: a link to each heading of levels 1-3 when there are two or more.
+    const bool contents = contentsHeadings >= 2;
+    std::string entries, title;
+    bool titled = metadata && !metadata->title.empty();
+    uint32_t headings = 0;
+    const auto writeCaption = [&](const Block& block, const BlockAnchor* anchor) {
+        counts.paragraphs++;
+        out += "<figcaption>";
+        if (anchor) AppendAnchor(out, *anchor);
+        writer.Inline(block, styles);
+        out += "</figcaption>\n";
+    };
     // The lists open, outermost first (1: ordered), each with its last item open; the block
     // quotes open around them.
     std::vector<uint8_t> lists;
@@ -2782,7 +2953,9 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
     };
     std::vector<const Block*> notes;
     std::vector<TablePart> parts;
-    for (const Block& block : list.blocks) {
+    for (size_t i = 0; i < n; ++i) {
+        const Block& block = list.blocks[i];
+        if (!claimed.empty() && claimed[i]) continue;
         if (block.kind != BlockKind::Comment && block.count == 0) continue;
         if (block.kind == BlockKind::Footnote) {
             notes.push_back(&block);
@@ -2806,7 +2979,10 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
             }
         }
         const size_t depth = static_cast<size_t>(std::min<int>(block.depth, 8));
-        const BlockAnchor* anchor = anchors.At(static_cast<uint32_t>(&block - list.blocks.data()));
+        // A figure's caption before it is asked for its anchor first: the cursor goes forward.
+        const size_t cap = caption.empty() ? n : caption[i];
+        const BlockAnchor* capAnchor = cap < i ? anchors.At(static_cast<uint32_t>(cap)) : nullptr;
+        const BlockAnchor* anchor = anchors.At(static_cast<uint32_t>(i));
         if (block.kind == BlockKind::ListItem) {
             counts.listItems++;
             // Items deeper than this one end; one of the other kind at this depth ends its list.
@@ -2856,10 +3032,30 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
             break;
         case BlockKind::Heading: {
             counts.headings++;
-            const std::string level = std::to_string(std::max<int>(1, std::min<int>(6, block.level)));
+            const int number = std::max<int>(1, std::min<int>(6, block.level));
+            const std::string level = std::to_string(number);
             out += "<h" + level + ">";
-            if (anchor) AppendAnchor(out, *anchor);
+            const size_t from = out.size();
+            std::string id;
+            if (anchor) {
+                AppendAnchor(out, *anchor);
+                id = out.substr(from + 7, out.size() - from - 7 - 6);  // <a id="ID"></a>
+            } else if (contents && number <= 3) {
+                id = "s" + std::to_string(headings + 1);
+                out += "<a id=\"" + id + "\"></a>";
+            }
             if (!((block.smallCaps > 0 || block.number != 0) && writer.PlainHeading(block))) writer.Inline(block, false);
+            const std::string_view text = std::string_view(out).substr(from);
+            if (contents && number <= 3) {
+                ++headings;
+                entries += "<li class=\"l" + level + "\"><a href=\"#" + id + "\">";
+                AppendWithoutTags(entries, text, true);
+                entries += "</a></li>\n";
+            }
+            if (!titled) {
+                AppendWithoutTags(title, text, false);
+                titled = true;
+            }
             out += "</h" + level + ">\n";
             break;
         }
@@ -2885,9 +3081,16 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
             }
             if (parts.empty()) break;
             counts.tables++;
+            if (cap != n) out += "<figure class=\"table\">\n";
+            if (cap < i) writeCaption(list.blocks[cap], capAnchor);
             if (anchor) AppendAnchor(out, *anchor);
+            out += "<div class=\"table-wrap\">\n";
             WriteHtmlTable(parts, out, settings.tables == TableFormat::Html);
-            out.push_back('\n');
+            out += "\n</div>\n";
+            if (cap != n) {
+                if (cap > i) writeCaption(list.blocks[cap], anchors.At(static_cast<uint32_t>(cap)));
+                out += "</figure>\n";
+            }
             break;
         }
         case BlockKind::Image: {
@@ -2902,10 +3105,16 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
                 out += ") -->\n";
                 break;
             }
+            if (cap != n) out += "<figure>\n";
+            if (cap < i) writeCaption(list.blocks[cap], capAnchor);
             out += "<p>";
             if (anchor) AppendAnchor(out, *anchor);
             AppendImageTag(out, page, image);
             out += "</p>\n";
+            if (cap != n) {
+                if (cap > i) writeCaption(list.blocks[cap], anchors.At(static_cast<uint32_t>(cap)));
+                out += "</figure>\n";
+            }
             break;
         }
         case BlockKind::ListItem:
@@ -2915,26 +3124,61 @@ void WriteHtml(const std::vector<PageData>& pages, const BlockList& list, bool r
     }
     closeLists(0);
     closeQuotes(0);
-    // Footnotes at the end, each with the id its references link to (the first of a number).
+    // Footnotes at the end, each with the id its references link to (the first of a number) and,
+    // when the text refers to it, a link back to its first reference.
     if (!notes.empty()) {
         out += "<section class=\"footnotes\">\n<ol>\n";
         std::vector<uint32_t> numbers;
         for (const Block* note : notes) {
             counts.footnotes++;
-            const std::string n = std::to_string(note->number);
-            out += "<li value=\"" + n + "\"";
+            const std::string number = std::to_string(note->number);
+            out += "<li value=\"" + number + "\"";
             if (std::find(numbers.begin(), numbers.end(), note->number) == numbers.end()) {
                 numbers.push_back(note->number);
-                out += " id=\"fn-" + n + "\"";
+                out += " id=\"fn-" + number + "\"";
             }
             out += ">";
             writer.Inline(*note, styles);
             TrimNoteEnd(out);
+            if (writer.NoteReferenced(note->number))
+                out += " <a class=\"back\" href=\"#fnref-" + number + "\" aria-label=\"Back to the text\">\xE2\x86\xA9</a>";
             out += "</li>\n";
         }
         out += "</ol>\n</section>\n";
     }
-    out += "</body>\n</html>\n";
+    document += "<!DOCTYPE html>\n<html";
+    if (metadata && !metadata->language.empty()) {
+        document += " lang=\"";
+        AppendAttribute(document, metadata->language);
+        document.push_back('"');
+    }
+    document += ">\n<head>\n<meta charset=\"utf-8\">\n<title>";
+    if (metadata && !metadata->title.empty())
+        AppendHtmlEscaped(metadata->title, document);
+    else
+        document += title;
+    document += "</title>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                "<meta name=\"color-scheme\" content=\"light dark\">\n<meta name=\"generator\" content=\"RayoPDF\">\n";
+    if (metadata && !metadata->author.empty()) {
+        document += "<meta name=\"author\" content=\"";
+        AppendAttribute(document, metadata->author);
+        document += "\">\n";
+    }
+    document += "<style>\n";
+    document += kReaderStyle;
+    document += "</style>\n</head>\n";
+    if (contents) {
+        document += "<body class=\"toc\">\n<details class=\"toc\" open>\n<summary>Contents</summary>\n"
+                    "<nav class=\"toc\" aria-label=\"Contents\">\n<ol>\n";
+        document += entries;
+        document += "</ol>\n</nav>\n</details>\n";
+    } else {
+        document += "<body>\n";
+    }
+    document += "<main>\n<article>\n";
+    if (repaired) document += "<!-- rayopdf: the file was damaged and has been repaired; text may be missing -->\n";
+    document += out;
+    document += "</article>\n</main>\n</body>\n</html>\n";
 }
 
 namespace {
@@ -3557,41 +3801,6 @@ void AppendBlockLines(std::string& out, const std::vector<PageData>& pages, cons
         }
     }
     out.push_back(']');
-}
-
-// The JSON output's "role" of `block`, whose Markdown is `md`: what the structure tree gives (a
-// Caption); kept furniture's kind (Line::reserved, FurnitureKind); in LaTeX mode a paragraph
-// written as a display formula ($$…$$); on the untagged path a paragraph whose first line is a
-// float's caption (IsFloatCaption). `text` is scratch.
-BlockRole RoleOf(const std::vector<PageData>& pages, const BlockList& list, const Block& block, std::string_view md,
-                 MathMode math, std::string& text) {
-    if (block.role != 0) return static_cast<BlockRole>(block.role);
-    if (block.kind == BlockKind::Comment || block.count == 0) return BlockRole::None;
-    const BlockLine& ref = list.lines[block.first];
-    const PageData& page = pages[ref.page];
-    const Line& first = page.lines[ref.line];
-    if ((first.flags & kLineFurniture) && first.reserved != 0) return static_cast<BlockRole>(first.reserved);
-    if (block.kind != BlockKind::Paragraph) return BlockRole::None;
-    if (math == MathMode::Latex) {
-        while (md.size() >= 2 && md[0] == '>' && md[1] == ' ') md.remove_prefix(2);
-        while (!md.empty() && md[0] == ' ') md.remove_prefix(1);
-        md.remove_prefix(AnchorLength(md));
-        if (md.substr(0, 2) == "$$") return BlockRole::Formula;
-    }
-    if (list.tagged || first.count == 0) return BlockRole::None;
-    return IsFloatCaption(LineView(page, first, text, ref.skip)) ? BlockRole::Caption : BlockRole::None;
-}
-
-const char* RoleName(BlockRole role) {
-    switch (role) {
-    case BlockRole::Caption: return "caption";
-    case BlockRole::Formula: return "formula";
-    case BlockRole::PageHeader: return "page_header";
-    case BlockRole::PageFooter: return "page_footer";
-    case BlockRole::PageNumber: return "page_number";
-    case BlockRole::None: break;
-    }
-    return nullptr;
 }
 
 } // namespace
