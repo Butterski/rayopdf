@@ -107,10 +107,10 @@ Options go after the output path, in any order:
 | Formulas as LaTeX (`$...$`, `$$...$$`) | `--math=latex` (default `unicode`: Unicode text, `<sup>`/`<sub>` where needed) |
 | Structured JSON instead of Markdown | `--format=json` (schema: [references/json.md](references/json.md)) |
 | Each block's lines (page, box, text), or lines and words, in the JSON | `--json-detail=lines` / `--json-detail=words` (default `blocks`) |
-| Chunks for retrieval (RAG) | `--format=chunks` (JSON Lines: `chunk`, `heading_path`, `pages`, `boxes`, `blocks`, `markdown`); `--chunk-chars=N` bytes a chunk (256-1000000, default 4000); `--chunk-overlap=N` each chunk begins with up to N bytes of the one before (its `overlap` says how many); `--chunk-by=page` a chunk also ends at every page |
+| Chunks for retrieval (RAG) | `--format=chunks` (JSON Lines: `chunk`, `heading_path`, `pages`, `boxes`, `blocks`, `markdown`); `--chunk-chars=N`, `--chunk-overlap=N`, `--chunk-by=page` (below the table) |
 | See what the layout analysis decided | `--format=inspect` (one HTML file, no script: each page's lines, blocks numbered in reading order, removed furniture struck through, table cells, images, each block's Markdown in a pane beside the page and linked to its box, labels that hide block types) |
 | Plain text without any markup | `--format=text` (headings and paragraphs as text, list markers kept, tables a row a line with tab-separated cells, footnotes `[n] text` at the end, pages separated by form feeds) |
-| The document as an HTML page | `--format=html` (one self-contained HTML5 reading page with a `<style>` block and no script: contents in `<details class="toc">` for two or more headings, `<h1>` to `<h6>`, `<p>` with `<strong>`/`<em>`/`<code>`/`<a href>`, nested lists, `<pre><code>`, tables in `<div class="table-wrap">`, `<img>` and captioned images and tables in `<figure>`, footnotes last with back links; `lang`, `<title>` and author from the PDF; `--math=latex` writes `\(…\)`/`\[…\]`) |
+| The document as an HTML page | `--format=html` (one self-contained HTML5 reading page with a `<style>` block and no script; below the table) |
 | A comment before each page's text | `--page-markers` (`<!-- page N -->`; a list or quote across a page break is split there) |
 | The PDF's metadata as YAML front matter | `--front-matter` (`title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified`, `language`, `pages`) |
 | Text without inline markup | `--plain` (no `**`, `*`, `` ` ``, links, `<sup>`/`<sub>` or `[^n]`; their text stays) |
@@ -124,6 +124,16 @@ Options go after the output path, in any order:
 | Links as plain text, no form-field values | `--annotations=none` (`links`: links only, without form-field values and FreeText notes) |
 | Re-read a PDF RayoMD made from Markdown | `--no-exact` (by default its embedded, verified Markdown source is written as it is) |
 | OCR | `--ocr=auto` (default), `off`, `force`; `--ocr-addon=PATH` (section 4) |
+
+For chunks, `--chunk-chars=N` sets the bytes a chunk (256-1000000, default 4000).
+`--chunk-overlap=N` begins each chunk with up to N bytes of the one before, and its `overlap`
+says how many. `--chunk-by=page` also ends a chunk at every page.
+
+The HTML page has contents in `<details class="toc">` for two or more headings, `<h1>` to
+`<h6>`, `<p>` with `<strong>`/`<em>`/`<code>`/`<a href>`, nested lists, `<pre><code>`, tables in
+`<div class="table-wrap">`, `<img>`, captioned images and tables in `<figure>`, and footnotes last
+with back links. `lang`, `<title>` and the author come from the PDF, and `--math=latex` writes
+`\(…\)`/`\[…\]`.
 
 `--format=json`, `--page-markers` and `--front-matter` are not in releases before 0.2.0,
 `--plain`, `--tables`, `--furniture`, `--format=chunks` and `--format=inspect` not before

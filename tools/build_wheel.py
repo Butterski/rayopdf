@@ -47,7 +47,7 @@ PLATFORMS = {
     "macos-x64": ("macosx_10_15_x86_64", "librayopdf.dylib", "build/macos-x64-lib/librayopdf.dylib"),
     "windows": ("win_amd64", "rayopdf.dll", "build/windows/rayopdf.dll"),
 }
-SUMMARY = "PDF to Markdown, JSON and chunks for retrieval, in process: RayoPDF's converter"
+SUMMARY = "Convert PDF files to Markdown, JSON, chunks for retrieval, HTML and text, in process"
 EXTRAS = {"langchain": "langchain-core", "llama-index": "llama-index-core", "haystack": "haystack-ai"}
 
 

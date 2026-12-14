@@ -17,31 +17,31 @@ the options that choose and adjust them.
 
 RayoPDF writes [GitHub Flavored Markdown](https://github.github.com/gfm/):
 
-- **Headings** `#` to `######`, levels taken from the document's styles or its structure tree.
-- **Paragraphs**, with emphasis, strikethrough, code spans and links where the PDF has them.
+- Headings `#` to `######`, with levels taken from the document's styles or its structure tree.
+- Paragraphs, with emphasis, strikethrough, code spans and links where the PDF has them.
   Links to places in the document become links to anchors with `--internal-links=keep`:
   `[see Section 2](#p5-3)`, the block it leads to starting with `<a id="p5-3"></a>` (after a
   heading's `#`, a list item's marker, on a line of its own before a code block's fence, after a
   pipe table's first `|`).
-- **Lists.** Items keep their printed markers. Numbers followed by `.` or `)` become ordered
+- Lists, whose items keep their printed markers. Numbers followed by `.` or `)` become ordered
   items with the printed numbers (`4)` stays `4)`). Any other marker, such as `a.`, `(e)`, `iv)`
   or `[12]`, stays as text at the start of an unordered item: `- (e) No charge`. A printed check
   box (☐, ☑, ☒) before an item makes a task item, `- [ ]` or `- [x]`.
-- **Code blocks**, block quotes and GitHub alerts (`> [!NOTE]`).
-- **Tables** as pipe tables. A table where a cell with text spans rows, or spans columns below a
+- Code blocks, block quotes and GitHub alerts (`> [!NOTE]`).
+- Tables as pipe tables. A table where a cell with text spans rows, or spans columns below a
   header of several rows, or holds several paragraphs, is written as an HTML `<table>`. A title
   or a section's name set across a table found from its text is one cell spanning every column
   in HTML and JSON, and is written once, in the first column, in a pipe table.
   `--tables` changes this ([command-line guide](cli.md#options-for-a-readers-conventions)).
-- **Footnotes** as `[^n]`. A note's definition follows the block that references it; notes
-  printed on the last page (the notes of a one-page document, endnotes) stay at the end.
-- **Images** as `![alt](report-images/p<page>-<n>.<ext>)`, with the images written beside the
+- Footnotes as `[^n]`. A note's definition follows the block that references it. Notes printed
+  on the last page (the notes of a one-page document, endnotes) stay at the end.
+- Images as `![alt](report-images/p<page>-<n>.<ext>)`, with the images written beside the
   Markdown ([command-line guide](cli.md#converting-one-pdf)).
-- **Formulas** as Unicode text, or as LaTeX with `--math=latex`
+- Formulas as Unicode text, or as LaTeX with `--math=latex`
   ([command-line guide](cli.md#formulas---math)).
-- **Right-to-left and CJK text** in reading order.
-- **Form fields and FreeText annotations** as text where they stand, as a viewer shows them: a
-  filled field's value, a check box or radio button as a task box (`- [x] I agree`); hidden
+- Right-to-left and CJK text in reading order.
+- Form fields and FreeText annotations as text where they stand, as a viewer shows them: a
+  filled field's value, a check box or radio button as a task box (`- [x] I agree`). Hidden
   annotations and password fields are left out. `--annotations=links` reads link annotations
   only, `--annotations=none` none ([command-line guide](cli.md#reading-the-pdf)).
 
@@ -59,8 +59,11 @@ Where something could not be read, a comment marks the place:
 | `<!-- rayopdf: page N has no extractable text; OCR failed -->` | The add-on was started and failed on the page. |
 | `<!-- rayopdf: page N text is mostly unmapped glyphs -->` | The page's fonts map most glyphs to no text; the add-on can read their shapes. |
 | `<!-- rayopdf: the file was damaged and has been repaired; text may be missing -->` | At the start of the output, for a damaged file. |
-| `<!-- rayopdf: this PDF is an XFA form; its fields are not read -->` | At the start of the output (after the comment of a repaired file), for an XFA form whose fields live only in its XFA data: its catalog asks a viewer to render it from XFA (`/NeedsRendering`), or no form-field widget stands on the converted pages. Not with `--annotations=links` or `none`. |
+| `<!-- rayopdf: this PDF is an XFA form; its fields are not read -->` | At the start of the output (after the comment of a repaired file), for an XFA form whose fields live only in its XFA data (below). Not with `--annotations=links` or `none`. |
 | `<!-- rayopdf: image on page N not extracted (NAME) -->` | An image that could not be written. |
+
+A form's fields live only in its XFA data when its catalog asks a viewer to render it from XFA
+(`/NeedsRendering`), or when no form-field widget stands on the converted pages.
 
 The [report record](#the-report-record) counts the same cases, all but the XFA form. Some text
 is left out without a comment, and only counted there:
@@ -68,8 +71,8 @@ is left out without a comment, and only counted there:
 - hidden text under visible text (an invisible duplicate, or text clipped away), in
   `hidden_glyphs`;
 - text a reader cannot see (in the colour of what is under it, covered by opaque paint, or in an
-  optional content layer that is off), left out by default, in `hidden_text` and in the JSON pages' `hidden`; `--hidden-text=keep`
-  reads it;
+  optional content layer that is off), left out by default, in `hidden_text` and in the JSON
+  pages' `hidden`; `--hidden-text=keep` reads it;
 - glyphs the fonts map to no text, in `unmapped_glyphs` (a page made mostly of them gets the
   comment above);
 - what the safety limits a hostile or extreme file reaches leave out, in `limit_hits`: past a
@@ -134,12 +137,43 @@ Top level:
 | `rayopdf` | The version that wrote it. |
 | `schema` | `1`. A later schema that changes a field's meaning gets a new number. |
 | `repaired` | `true` when the file was damaged and repaired (text may be missing). |
-| `metadata` | The document information fields that are not empty: `title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified`, and `language` (the PDF's natural language, such as `en-GB`). Dates are `YYYY-MM-DDTHH:MM:SS` with `Z` or `±HH:MM` when the PDF gives an offset; a date that does not parse stays as the PDF wrote it. |
-| `pages` | One object a converted page: `page` (its number in the file, from 1), `width` and `height` in points, `label` when the PDF has page labels: the number printed on the page as the PDF defines it (`iv`, `A-7`, `Index`), and `links` when the page has link annotations: one object a link in the page's order, its `box` (`[x0,y0,x1,y1]`, as in `boxes`) and either `uri` (a web link) or `page` (an internal link: the page it leads to, also outside `--pages`; `null` when it leads to none). `--annotations=none` reads no links. `hidden` when text a reader cannot see was left out on the page (`--hidden-text=drop`, the default): one object a run of hidden glyphs, at most 256 a page, with `reason` (`background`, `covered` or `layer`), `box` (`[x0,y0,x1,y1]`, as the links' boxes) and `glyphs` (how many). The hidden text itself is never written. |
+| `metadata` | The document information fields that are not empty: `title`, `author`, `subject`, `keywords`, `creator`, `producer`, `created`, `modified`, and `language` (the PDF's natural language, such as `en-GB`). |
+| `pages` | One object a converted page (below). |
 | `outline` | Only when the PDF has an outline (bookmarks): one `{"level","title","page"}` an entry, depth first, `level` 1 for the top level, `page` the page its destination leads to (`null` when it leads to none). Entries outside `--pages` are listed too. |
-| `fields` | Only when the PDF has form fields with a widget on a converted page, and only with `--annotations=all` (the default): one object a field, in the order of the form's field tree: `name` (its full name, the partial names joined with `.`), `type` (`text`, `checkbox`, `radio`, `choice`, `signature`, `button`), `value` (`null` when it has none, and always for passwords, signatures and pushbuttons; a check box's `true` or `false`; a radio group's chosen option; a choice field's selection, a list when several are selected), `page` and `box` (`[x0,y0,x1,y1]`, its first widget on a converted page), `read_only` and `required`. |
-| `annotations` | Only when a converted page has markup annotations shown on screen, and only with `--annotations=all` (the default): one object an annotation, page by page in the page's order: `page`, `type` (`highlight`, `underline`, `strikeout`, `squiggly`, `note` for a comment or `freetext`), `boxes` (`[[x0,y0,x1,y1],...]`, each quad's bounding box, or its rectangle when it has no quads), `contents` (its comment), `author`, `date` (as `metadata`'s dates) and, for the four text markups, `text`: the page's text whose glyph centres fall in its boxes, in reading order (`null` past a document-wide work budget that only hostile files reach, counted in `limit_hits`). A value the annotation lacks is `null`. These annotations do not change the Markdown. |
+| `fields` | Only when the PDF has form fields with a widget on a converted page, and only with `--annotations=all` (the default): one object a field (below). |
+| `annotations` | Only when a converted page has markup annotations shown on screen, and only with `--annotations=all` (the default): one object an annotation (below). These annotations do not change the Markdown. |
 | `blocks` | The content, in reading order. |
+
+Dates in `metadata` are `YYYY-MM-DDTHH:MM:SS` with `Z` or `±HH:MM` when the PDF gives an offset.
+A date that does not parse stays as the PDF wrote it.
+
+A `pages` entry has `page` (its number in the file, from 1), `width` and `height` in points, and:
+
+- `label` when the PDF has page labels: the number printed on the page as the PDF defines it
+  (`iv`, `A-7`, `Index`);
+- `links` when the page has link annotations: one object a link in the page's order, with its
+  `box` (`[x0,y0,x1,y1]`, as in `boxes`) and either `uri` (a web link) or `page` (an internal
+  link: the page it leads to, also outside `--pages`, or `null` when it leads to none).
+  `--annotations=none` reads no links;
+- `hidden` when text a reader cannot see was left out on the page (`--hidden-text=drop`, the
+  default): one object a run of hidden glyphs, at most 256 a page, with `reason` (`background`,
+  `covered` or `layer`), `box` (`[x0,y0,x1,y1]`, as the links' boxes) and `glyphs` (how many).
+  The hidden text itself is never written.
+
+A `fields` entry lists the fields in the order of the form's field tree: `name` (its full name,
+the partial names joined with `.`), `type` (`text`, `checkbox`, `radio`, `choice`, `signature`,
+`button`), `value`, `page` and `box` (`[x0,y0,x1,y1]`, its first widget on a converted page),
+`read_only` and `required`. `value` is `null` when the field has none, and always for passwords,
+signatures and pushbuttons. A check box's value is `true` or `false`, a radio group's is the
+chosen option, and a choice field's is its selection, a list when several are selected.
+
+An `annotations` entry lists the annotations page by page, in the page's order: `page`, `type`
+(`highlight`, `underline`, `strikeout`, `squiggly`, `note` for a comment or `freetext`), `boxes`
+(`[[x0,y0,x1,y1],...]`, each quad's bounding box, or its rectangle when it has no quads),
+`contents` (its comment), `author`, `date` (as `metadata`'s dates) and, for the four text
+markups, `text`. That is the page's text whose glyph centres fall in its boxes, in reading
+order, or `null` past a document-wide work budget that only hostile files reach (counted in
+`limit_hits`). A value the annotation lacks is `null`.
 
 Every block has, in this order:
 
@@ -179,8 +213,21 @@ With `--json-detail=lines` or `--json-detail=words`, every block also has `lines
 |---|---|
 | `lines` | The block's lines in reading order: `page`, `box` (`[x0,y0,x1,y1]`, as in `boxes`), `text` and `span`. A table lists the lines of its cells, cell by cell; an image and a comment have `[]`. |
 | `text` | The line's text as the page shows it: words joined by one space, without markup, without a list item's marker or inline images. A word hyphenated at the end of a line keeps its hyphen here. |
-| `span` | Where the line (or the word) stands in the block's `markdown`: `[start,end]`, byte offsets into its UTF-8 bytes, `end` excluded, so `markdown`'s bytes `start` to `end` hold the text with whatever markup and escapes the Markdown wrote inside it (`5\*3`, a line's `a **bold** word`, `x²` for x2, `claim[^1]` for a word with its footnote mark, `exam` for a line's `exam-` joined to the next line). With `--math=latex` a word of a formula the Markdown writes as LaTeX spans the whole formula (`$…$` or `$$…$$`). A line's span runs from its first found word to its last. `null` when the text is not found in the Markdown (a word the Markdown leaves out or rewrites), and for the spans left past a document-wide work budget that only hostile files reach (counted in `limit_hits`). In JavaScript and Python, index the UTF-8 encoding (`Buffer.from(markdown)`, `markdown.encode()`), not the string. Measured on 2026-12-03 with each suite's options: 99.94 % of the words have a span on DocLayNet's development pages (6,489 pages), 99.50 % on OmniParseBench's development pages (1,074, `--math=latex`) and 99.53 % on READoc's 300 development documents (`--math=latex`; 99.96 % with the default options). |
+| `span` | Where the line (or the word) stands in the block's `markdown`: `[start,end]`, byte offsets into its UTF-8 bytes, `end` excluded (below). |
 | `words` | `--json-detail=words` only: the line's words, each with its `box`, `text` and `span`. |
+
+`markdown`'s bytes `start` to `end` hold the text with whatever markup and escapes the Markdown
+wrote inside it (`5\*3`, a line's `a **bold** word`, `x²` for x2, `claim[^1]` for a word with its
+footnote mark, `exam` for a line's `exam-` joined to the next line). With `--math=latex` a word
+of a formula the Markdown writes as LaTeX spans the whole formula (`$…$` or `$$…$$`). A line's
+span runs from its first found word to its last. `span` is `null` when the text is not found in
+the Markdown (a word the Markdown leaves out or rewrites), and for the spans left past a
+document-wide work budget that only hostile files reach (counted in `limit_hits`). In
+JavaScript and Python, index the UTF-8 encoding (`Buffer.from(markdown)`, `markdown.encode()`),
+not the string. Measured on 2026-12-03 with each suite's options, 99.94 % of the words have a
+span on DocLayNet's development pages (6,489 pages), 99.50 % on OmniParseBench's development
+pages (1,074, `--math=latex`) and 99.53 % on READoc's 300 development documents
+(`--math=latex`; 99.96 % with the default options).
 
 Last, every block has `markdown`: exactly the bytes the Markdown output writes for it. The
 blocks' `markdown` values occur in the Markdown output in the same order, so a program can find

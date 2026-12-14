@@ -27,11 +27,11 @@ rayopdf --version | --help
 
 Without arguments `rayopdf` prints this synopsis on standard error and exits with code 2.
 
-Options go after the paths, in any order. On Windows the program is `rayopdf.exe`; paths and
+Options go after the paths, in any order. On Windows the program is `rayopdf.exe`, and paths and
 arguments are UTF-8. The output is byte for byte the same on every platform: Linux x64 and arm64,
-macOS arm64 and x64, and Windows x64. On macOS a program downloaded with a browser is refused by
-Gatekeeper (it is not signed by a registered developer) until its quarantine flag is removed:
-`xattr -d com.apple.quarantine rayopdf`; one downloaded with `curl` runs as it is.
+macOS arm64 and x64, and Windows x64. On macOS Gatekeeper refuses a program downloaded with a
+browser (it is not signed by a registered developer) until you remove its quarantine flag with
+`xattr -d com.apple.quarantine rayopdf`. A program downloaded with `curl` runs as it is.
 
 ## Converting one PDF
 
@@ -39,7 +39,7 @@ Gatekeeper (it is not signed by a registered developer) until its quarantine fla
 rayopdf --convert report.pdf report.md
 ```
 
-The command prints nothing through a pipe; on a terminal it prints one summary line on standard
+The command prints nothing through a pipe. On a terminal it prints one summary line on standard
 error unless `--quiet` is given ([messages on a terminal](#messages-on-a-terminal)). It exits
 with code 0 when it succeeds. It writes `report.md` and the document's images to
 `report-images/` beside it, linked from the Markdown as `report-images/p<page>-<n>.<ext>`. An
@@ -61,7 +61,7 @@ which the Markdown would replace.
 The same file and the same options always give the same bytes.
 
 The input `-` reads the PDF from standard input, to its end, and converts it as the file with
-the same bytes; messages call it `standard input`, and the `--report` record's `input` is `-`:
+the same bytes. Messages call it `standard input`, and the `--report` record's `input` is `-`:
 
 ```sh
 curl -s https://example.org/report.pdf | rayopdf --convert - report.md
@@ -79,7 +79,13 @@ curl -s https://example.org/report.pdf | rayopdf --convert - report.md
 | `--password=PW` | The user or owner password of an encrypted PDF. Without it, an encrypted PDF that needs one stops with exit code 11. Certificate encryption is not supported (exit code 13). |
 | `--images=DIR` | Write image files to DIR (made, with its missing parents, when the first image is written), linked from the Markdown relative to the output file. |
 | `--images=none` | Write no image files. The Markdown then has no image links. |
-| `--figures=png` | Also write each captioned vector figure (a plot or a diagram drawn with paths, on a page with a figure caption) as a PNG image beside the other images, linked where the figure stands. It is painted at 150 dpi from the page: paths in their colours, rectangle clips and constant transparency, and the labels in black where the PDF embeds their font (shadings, patterns, soft masks, dashes and colour images are drawn in gray or plainly). The figure's own text stays in the Markdown too (`--figure-text=drop` leaves it out). Nothing is drawn without image files (`--images=none`, or the output `-` without `--images=DIR`). The default is `--figures=none`. |
+| `--figures=png` | Also write each captioned vector figure (a plot or a diagram drawn with paths, on a page with a figure caption) as a PNG image beside the other images, linked where the figure stands. The default is `--figures=none`. |
+
+`--figures=png` paints a figure at 150 dpi from the page: paths in their colours, rectangle clips
+and constant transparency, and the labels in black where the PDF embeds their font. Shadings,
+patterns, soft masks, dashes and colour images are drawn in gray or plainly. The figure's own
+text stays in the Markdown too (`--figure-text=drop` leaves it out). Nothing is drawn without
+image files (`--images=none`, or the output `-` without `--images=DIR`).
 
 ### Output format
 
@@ -94,7 +100,7 @@ curl -s https://example.org/report.pdf | rayopdf --convert - report.md
 | `--chunk-by=page` | With chunks: a chunk also ends at every page (default `size`: by size and headings only). |
 | `--format=inspect` | One HTML file that draws each page: its lines, its blocks numbered in reading order, removed headers and footers struck through, table cells and images, with each block's Markdown beside the page. Labels hide or show each kind of block. Open it in a browser. |
 | `--format=text` | Plain text without markup: headings and paragraphs as their text, list markers kept, code without fences, a table one row a line with its cells separated by tabs, footnotes `[n] text` at the end. Pages are separated by form feeds. |
-| `--format=html` | The document as one self-contained HTML5 reading page, styled for light and dark screens and for print, without script: headings, paragraphs with their emphasis, code and links, nested lists, code blocks, block quotes, tables, figures with their captions and footnotes with links back to the text; contents when there are two or more headings; `lang`, `<title>` and the author from the PDF's metadata. |
+| `--format=html` | The document as one self-contained HTML5 reading page, styled for light and dark screens and for print, without script. [Output formats](formats.md#html---formathtml) lists what it holds. |
 | `--page-markers` | Markdown only: write `<!-- page N -->` before each page's Markdown. |
 | `--front-matter` | Markdown only: start with YAML front matter from the PDF's metadata (title, author, dates, language, page count). |
 
@@ -130,9 +136,29 @@ Formulas are read from the glyphs of the text layer. On scanned pages they stay 
 | Option | Effect |
 |---|---|
 | `--no-structure` | Ignore the structure tree of a tagged PDF and use layout analysis only. By default a structure tree that passes RayoPDF's checks decides the blocks. |
-| `--annotations=MODE` | `all` (default): link annotations become Markdown links, and the text of form fields and FreeText annotations is read where it stands on the page, as a viewer shows it (hidden ones left out); a check box or radio button becomes a task box (`- [x]`, `- [ ]`), a password field is never read. With `--format=json` the form's fields and the markup annotations (highlights, comments, …) are also listed as data ([output formats](formats.md#json---formatjson)). `links`: links only, as 1.1 read them. `none` (also `--no-annotations`): no annotation is read. |
-| `--hidden-text=MODE` | `drop` (default): leave out text a reader cannot see. That is text in the colour of what is painted under it (white on bare paper, or the colour of an opaque filled rectangle drawn before it, within 12 of 255 in each RGB channel), text covered by an opaque filled rectangle drawn after it, and text in optional content (a layer) that is off in the document's default view, with what that layer paints. Hidden text may be an injected prompt or a failed redaction, so it is never written: the [report record](formats.md#the-report-record) counts it in `hidden_text` and the JSON output gives its boxes in each page's `hidden`. Images never count as covering, and a hidden copy of visible text (the same characters at the same place, as bold and emboss effects draw them) stays. `keep`: read it, as 1.3 did. |
+| `--annotations=MODE` | `all` (default): links, form fields and FreeText annotations (below). `links`: link annotations only. `none` (also `--no-annotations`): no annotation is read. |
+| `--hidden-text=MODE` | `drop` (default): leave out text a reader cannot see (below). `keep`: read it. |
 | `--no-exact` | Convert the pages even when the PDF carries its RayoMD source ([below](#pdfs-made-by-rayomd)). |
+
+With `--annotations=all`, link annotations become Markdown links, and the text of form fields
+and FreeText annotations is read where it stands on the page, as a viewer shows it (hidden ones
+left out). A check box or radio button becomes a task box (`- [x]`, `- [ ]`), and a password
+field is never read. With `--format=json` the form's fields and the markup annotations
+(highlights, comments, …) are also listed as data
+([output formats](formats.md#json---formatjson)).
+
+With `--hidden-text=drop`, three kinds of text are left out:
+
+- text in the colour of what is painted under it: white on bare paper, or the colour of an
+  opaque filled rectangle drawn before it, within 12 of 255 in each RGB channel;
+- text covered by an opaque filled rectangle drawn after it;
+- text in optional content (a layer) that is off in the document's default view, with what that
+  layer paints.
+
+Hidden text may be an injected prompt or a failed redaction, so it is never written. The
+[report record](formats.md#the-report-record) counts it in `hidden_text`, and the JSON output
+gives its boxes in each page's `hidden`. Images never count as covering. A hidden copy of
+visible text (the same characters at the same place, as bold and emboss effects draw them) stays.
 
 ### OCR
 
@@ -167,13 +193,18 @@ Each is off by default.
 | `--tables=pipe` | Every table as a pipe table, for readers that take no HTML. A cell that spans rows or columns is written in its first row and column, the cells it covers stay empty, and header rows after the first become body rows. | `--tables=auto` |
 | `--tables=pipe-latex` | The pipe tables of `--tables=pipe`, for a reader that passes each cell through LaTeX (READoc's evaluator does): `%`, `#` and `&` outside `$…$` math and code spans are written as the text `\%`, `\#`, `\&` (in the Markdown `\\%`). A Markdown reader shows the backslash. | `--tables=auto` |
 | `--furniture=keep` | Keep running headers, footers and page numbers as text, in paragraphs of their own and never as headings: those in the upper half of a page before its text, the others after it (and after its footnotes). A tagged PDF whose structure tree is used still leaves out what the tree marks as artifacts. | `--furniture=drop`: left out |
-| `--quotes=ascii` | Write typographic quotation marks (‘ ’ ‚ ‛ “ ” „ ‟) as `'` and `"`. Dashes and other punctuation stay as printed. | `--quotes=keep`: as printed |
+| `--quotes=ascii` | Write typographic quotation marks (`‘ ’ ‚ ‛ “ ” „ ‟`) as `'` and `"`. Dashes and other punctuation stay as printed. | `--quotes=keep`: as printed |
 | `--small-caps=keep` | Write a heading set in small capitals as printed, every letter a capital (`## V. CONCLUSION`). | `--small-caps=lower`: the source's case (`## V. Conclusion`) |
 | `--figure-text=drop` | Leave out a figure's own text: on a page with a figure caption, the blocks that stand in or beside a drawn figure or image (tick labels, axis titles, legends, a diagram's labels) and do not read as prose. Captions, subfigure captions (`(b) …`) and sentences near a figure stay. | `--figure-text=keep`: written as paragraphs |
-| `--internal-links=keep` | Write links to places in the document (a link annotation that leads to a page) as links to an anchor at the block they lead to: `[see Section 2](#p5-3)`, and that block starts with `<a id="p5-3"></a>` (page 5, its third block). The block is the one below the point the link's destination shows, else the first on its page; a link to a page outside `--pages` stays text. In Markdown, JSON, chunks and HTML; not with `--plain`. | `--internal-links=drop`: their text only |
+| `--internal-links=keep` | Write links to places in the document (a link annotation that leads to a page) as links to an anchor at the block they lead to (below). In Markdown, JSON, chunks and HTML, and not with `--plain`. | `--internal-links=drop`: their text only |
+
+With `--internal-links=keep`, a link becomes `[see Section 2](#p5-3)`, and the block it leads to
+starts with `<a id="p5-3"></a>` (page 5, its third block). The block is the one below the point
+the link's destination shows, else the first on its page. A link to a page outside `--pages`
+stays text.
 
 By default (`--tables=auto`) a table is a pipe table, unless a cell spanning rows, or spanning
-columns below the header rows, needs HTML; that HTML has no extra spaces.
+columns below the header rows, needs HTML. That HTML has no extra spaces.
 
 Example, for a reader that wants page headers kept, plain text and HTML tables:
 
@@ -231,7 +262,7 @@ its images to `OUT-FOLDER/NAME-images/`. With `--format=json` the file is `NAME.
 | `--workers=N` | Documents converted at once, 1 to 64 (default: one a CPU, at most 6). |
 
 Every option of `--convert` applies to each document, except that `--images` takes only `none`.
-The files and records do not depend on the number of workers; only each record's `ms` does.
+The files and records do not depend on the number of workers, except each record's `ms`.
 Inputs are taken in the order of their UTF-8 paths. When two inputs would write the same output
 (`a.pdf` and `a.PDF`), the second is refused with code 12. The exit code is 0 when every
 document converted, else the code of the last one that failed, in input order; standard error
@@ -264,8 +295,8 @@ printf '%s\n' '{"id":"1","input":"a.pdf","output":"out/a.md","args":["--pages=1-
 - A malformed request gets an error record with code 2, and the session goes on. A line is at
   most 1 MiB, and `args` at most 64 options.
 - `quit`, `exit` or the end of the input ends the session.
-- With `--workers=N`, requests already sent are converted N at a time; the answers still come in
-  request order. The default is 1.
+- With `--workers=N`, requests already sent are converted N at a time, and the answers still
+  come in request order. The default is 1.
 
 The record has the fields of the [report record](formats.md#the-report-record) plus `id`.
 
@@ -279,7 +310,7 @@ rayopdf --inspect file.pdf [--password=PW]
 `file`, `bytes`, `version`, `pages`, `objects`, `encrypted`, `repaired`, `linearized`,
 `xref_sections`, `title`, `producer` and `creator` (when the PDF has them), `tagged`,
 `first_page` (its `width`, `height` and `rotate`) and `broken_objects`. The input `-` reads the
-PDF from standard input, as with `--convert`; `file` is then `-`. It takes `--password` and no
+PDF from standard input, as with `--convert`, and `file` is then `-`. It takes `--password` and no
 other option except `--quiet`.
 
 ## Messages on a terminal
@@ -290,8 +321,8 @@ When standard error is a terminal, `--convert` with an output file ends with one
 ✓ paper.pdf → paper.md · 12 pages · 9.1 ms · 3 images · 1 page without text (install the OCR add-on)
 ```
 
-The pages and the time are always there; the images, the pages without text and the hidden
-characters left out only when there are any. `--batch` ends with one line for the folder:
+The pages and the time are always there. The images, the pages without text and the hidden
+characters left out appear only when there are any. `--batch` ends with one line for the folder:
 `✓ 12 files → markdown/ · 340 pages · 4.20 s`, and `· 1 failed` when documents failed.
 
 After an error of `--convert`, `--inspect` or the arguments, a second line gives a hint:
@@ -302,14 +333,14 @@ rayopdf: hint: did you mean --figures=png?
 Try 'rayopdf --help'.
 ```
 
-A mistyped option or value gets the nearest one the program knows; a file that cannot be read, is
+A mistyped option or value gets the nearest one the program knows. A file that cannot be read, is
 not a PDF or is damaged gets a short explanation. `--batch` and `--serve` print no hints. The hints
-appear through a pipe too; the summary line only on a terminal.
+appear through a pipe too, the summary line only on a terminal.
 
 Colour is used only on a terminal, and not when the `NO_COLOR` environment variable is set to a
 value or `TERM` is `dumb`. The check mark, the arrow and the middle dots appear when the locale
-(`LC_ALL`, `LC_CTYPE` or `LANG`) names UTF-8, on Windows when the console's code page is UTF-8;
-otherwise the line reads `paper.pdf -> paper.md, 12 pages, 9.1 ms`. `--quiet` leaves out the
+(`LC_ALL`, `LC_CTYPE` or `LANG`) names UTF-8, and on Windows when the console's code page is
+UTF-8. Otherwise the line reads `paper.pdf -> paper.md, 12 pages, 9.1 ms`. `--quiet` leaves out the
 summary line and the hints. Through a pipe, into a file and from a script there is no colour and
 no summary line, and a conversion that succeeds prints nothing.
 

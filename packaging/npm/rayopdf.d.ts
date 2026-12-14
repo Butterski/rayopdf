@@ -127,7 +127,7 @@ export interface JsonField {
   /** Its full name, the partial names joined with ".". */
   name: string;
   type: "text" | "checkbox" | "radio" | "choice" | "signature" | "button";
-  /** null when it has none (always for passwords, signatures and pushbuttons); a check box's true or false; a radio group's chosen option; a choice field's selection, a list when several are selected. */
+  /** null when it has none, and always for passwords, signatures and pushbuttons. A check box has true or false, a radio group its chosen option, and a choice field its selection, a list when several are selected. */
   value: string | boolean | string[] | null;
   /** The page of its first widget on a converted page. */
   page: number;

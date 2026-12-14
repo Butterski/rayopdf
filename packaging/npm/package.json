@@ -1,7 +1,7 @@
 {
   "name": "rayopdf",
   "version": "0.0.0",
-  "description": "PDF to Markdown, JSON and chunks for retrieval in WebAssembly: RayoPDF's converter",
+  "description": "Convert PDF files to Markdown, JSON, chunks for retrieval, HTML and text. This package runs RayoPDF's converter as WebAssembly in browsers and Node.js.",
   "license": "Apache-2.0",
   "homepage": "https://github.com/Butterski/rayopdf#readme",
   "bugs": "https://github.com/Butterski/rayopdf/issues",

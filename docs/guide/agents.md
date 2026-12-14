@@ -1,6 +1,6 @@
 # AI agents
 
-Two ways let an AI agent convert PDFs with RayoPDF.
+An AI agent can convert PDFs with RayoPDF in two ways.
 
 ## Agent Skill
 

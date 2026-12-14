@@ -30,7 +30,7 @@ an ordinary issue.
   ([roadmap D8](docs/development/roadmap.md#d8-limits)). The limits of the object layer and
   decoding (nesting, reference chains, decoded bytes of a stream and of a document), of the
   content interpreter (operators, glyphs, form nesting, annotations drawn, marked-content streams)
-  and of the JSON output's markup text are counted in `--report`'s `limit_hits`; an image past
+  and of the JSON output's markup text are counted in `--report`'s `limit_hits`. An image past
   the size limit is left out with a comment and counted in `images_skipped`. The work bounds of
   layout analysis (reading order, tables, figures, formula grouping and LaTeX formulas) fall back
   to simpler analysis or to Unicode text without losing text, and are not counted.
@@ -38,8 +38,8 @@ an ordinary issue.
   library parses input in the core. The OCR add-on is a separate process: the core renders the
   page images itself and passes it pixels, never the PDF.
 - Every parser of untrusted input has a libFuzzer target (`tests/fuzz/`, built with ASan and
-  UBSan); a release needs 24 hours of clean fuzzing over all targets, and an ASan build converts
-  the evaluation corpora without a report
+  UBSan). A release needs 24 hours of clean fuzzing over all targets, and an ASan build must
+  convert the evaluation corpora without a report
   ([release bar](docs/development/roadmap.md#goal-and-release-bar), item d).
 - The static Linux binary is position-independent (`-static-pie`), so its image is loaded at a
   random address.

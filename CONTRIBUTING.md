@@ -7,14 +7,15 @@ them.
 
 ## Priorities
 
-- **Own code, no runtime.** The core links no third-party library. A new dependency needs a
-  permissive licence and a measured reason ([roadmap D2](docs/development/roadmap.md#d2-dependencies)).
-  The OCR add-on is a separate program and is never linked into `rayopdf`.
-- **Untrusted input.** Every loop over input is bounded and every limit fails closed
+- The core is its own code, with no runtime. It links no third-party library, and a new
+  dependency needs a permissive licence and a measured reason
+  ([roadmap D2](docs/development/roadmap.md#d2-dependencies)). The OCR add-on is a separate
+  program and is never linked into `rayopdf`.
+- Input is untrusted. Every loop over input is bounded and every limit fails closed
   ([roadmap D8](docs/development/roadmap.md#d8-limits)). A new parser comes with a fuzz target.
-- **Measured claims.** Quality is what the evaluation harness scores, speed is what a pinned A/B
-  shows; both are recorded with date, machine and versions.
-- **Nothing generated in the repository:** no PDFs, corpora, models, images, build trees or
+- Claims are measured. Quality is what the evaluation harness scores, and speed is what a pinned
+  A/B shows. Both are recorded with date, machine and versions.
+- Nothing generated goes into the repository: no PDFs, corpora, models, images, build trees or
   benchmark output. The exceptions are written by a script from tracked text: the generated
   tables and model dumps (below), and the README's SVG images `docs/assets/readme/*.svg` and
   `docs/assets/branding/social-card.svg`.
@@ -140,6 +141,24 @@ opendataloader-bench table), the README's sizes table, the logo `docs/assets/bra
 and the terminal transcript `docs/assets/readme/demo.txt`. After changing one of those, run
 `python3 tools/gen_readme_assets.py`; `--check` writes nothing and names each file that differs
 (the Repository Hygiene workflow runs it).
+
+## Writing
+
+The public text (the README, `docs/README.md`, the user guides, the benchmark summary, this
+file, `SECURITY.md`, the Agent Skill, the package descriptions and the Python and TypeScript
+doc comments) follows the house style. Use British spelling with -ize, sentence-case headings,
+"a" for "per" (`2,233 pages a second`), and numbers with their date and scope. Where another
+tool leads, say so. Write plain sentences: no bold lead-ins on list items, no semicolon chains,
+no table cells over about 300 characters (move the detail into prose), and no asides that
+anchor a fact to the version that added it.
+
+`python3 tools/check_repo.py` checks that text, outside fenced blocks, code spans, HTML tags and
+link targets. It reports `path:line: prose: RULE: excerpt` for em and en dashes (write `n/a` in
+an empty table cell), emoji, a spaced double hyphen, and the wording AI writing is known for:
+its vocabulary (`delve`, `crucial`, `seamless`, `leverage` and others), `not just X but Y`,
+inflated significance, filler such as `in order to`, signposting such as `let's dive in`,
+tropes such as `at its core`, chat phrases and stacked hedges (`may potentially`).
+`PROSE_RULES` in the script holds the exact patterns.
 
 ## Versions and releases
 

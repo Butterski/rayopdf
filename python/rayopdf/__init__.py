@@ -186,27 +186,38 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
             ocr_addon: Union[None, str, os.PathLike] = None, workers: int = 1) -> Result:
     """Converts a PDF (a path, or its bytes) as `rayopdf --convert` does.
 
-    format: markdown, json, chunks, inspect, text or html; math: unicode or latex; furniture: drop or keep;
-    tables: auto, html, pipe or pipe-latex; quotes: keep or ascii; small_caps: lower or keep (headings in small
-    capitals in the source's case or as printed); figure_text: keep or drop (a figure's own text, its
-    tick labels and legends, as paragraphs or left out); figures: none or png (each captioned vector
-    figure written as a PNG image beside the other images, with `images`); json_detail: blocks,
-    lines or words (with format json: each block's lines, or its lines and their words, besides its
-    boxes); chunk_overlap:
-    with format chunks, each chunk begins with up to this many bytes of the one before (its
-    "overlap" gives how many); chunk_by: size or page (with format chunks, a chunk also ends at
-    every page); internal_links: drop or keep (links to places in the document as their text, or
-    as links to anchors <a id="pN-K"></a> at their targets); ocr: off,
-    auto or force (the rayopdf-ocr add-on, found as the command line finds it, or `ocr_addon`);
-    images: True (the image files in memory, in Result.images, linked as IMAGE_LINKS/NAME, by
-    default images/NAME), a folder the image files are written to (linked as FOLDER/NAME, or
-    IMAGE_LINKS/NAME), or None or False (default: no images); image_links: the prefix the links
-    take ("" for NAME alone), with images only;
-    pages: 3, "2-5", (2, None); workers: page threads, 1 to 64; annotations: True or "all" (links,
-    and the text of form fields and FreeText annotations), "links" (links only), False or "none"
-    (no annotation read); hidden_text: drop or keep (text a reader cannot see, in the colour of
-    what is under it, covered by opaque paint or in a layer that is off, left out and counted in
-    the report, or read).
+    Keywords:
+      format: markdown, json, chunks, inspect, text or html.
+      math: unicode or latex.
+      furniture: drop or keep.
+      tables: auto, html, pipe or pipe-latex.
+      quotes: keep or ascii.
+      small_caps: lower or keep (headings in small capitals in the source's case or as printed).
+      figure_text: keep or drop (a figure's own text, its tick labels and legends, as paragraphs
+        or left out).
+      figures: none or png (each captioned vector figure written as a PNG image beside the other
+        images, with `images`).
+      json_detail: blocks, lines or words (with format json: each block's lines, or its lines and
+        their words, besides its boxes).
+      chunk_overlap: with format chunks, each chunk begins with up to this many bytes of the one
+        before (its "overlap" gives how many).
+      chunk_by: size or page (with format chunks, a chunk also ends at every page).
+      internal_links: drop or keep (links to places in the document as their text, or as links
+        to anchors <a id="pN-K"></a> at their targets).
+      ocr: off, auto or force (the rayopdf-ocr add-on, found as the command line finds it, or
+        `ocr_addon`).
+      images: True (the image files in memory, in Result.images, linked as IMAGE_LINKS/NAME, by
+        default images/NAME), a folder the image files are written to (linked as FOLDER/NAME, or
+        IMAGE_LINKS/NAME), or None or False (default: no images).
+      image_links: the prefix the links take ("" for NAME alone), with images only.
+      pages: 3, "2-5", (2, None).
+      workers: page threads, 1 to 64.
+      annotations: True or "all" (links, and the text of form fields and FreeText annotations),
+        "links" (links only), False or "none" (no annotation read).
+      hidden_text: drop or keep. With drop, text a reader cannot see (in the colour of what is
+        under it, covered by opaque paint or in a layer that is off) is left out and counted in
+        the report. With keep it is read.
+
     Raises a RayoPdfError subclass when the conversion fails.
     """
     if isinstance(source, (bytes, bytearray, memoryview)):

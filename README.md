@@ -76,19 +76,18 @@ tar -xzf rayopdf-1.3.0-linux-x64-static.tar.gz
 ./rayopdf-1.3.0-linux-x64-static/rayopdf --version
 ```
 
-- **Linux arm64** (from 1.2): `rayopdf-<version>-linux-arm64-static.tar.gz`, the same static
-  executable for aarch64.
-- **macOS** (from 1.2; 11 or newer on Apple silicon, 10.15 or newer on Intel):
-  `rayopdf-<version>-macos-arm64.tar.gz` or `rayopdf-<version>-macos-x64.tar.gz`. Downloaded with
-  `curl` it runs as it is; downloaded with a browser, Gatekeeper refuses the unsigned program
-  until `xattr -d com.apple.quarantine rayopdf`.
-- **Windows x64:** unpack `rayopdf-1.3.0-windows-x64.zip` and run `rayopdf.exe`.
-- Every platform writes the same bytes for the same file and options.
-- **JavaScript** (browsers and Node.js 18 or newer, WebAssembly): the npm package is attached to
-  the release and is not on the npm registry: `npm install ./rayopdf-1.3.0.tgz`. See the
-  [JavaScript guide](docs/guide/javascript.md).
-- **C and C++:** the `rayopdf-lib` archives hold a static library and its header. See the
-  [C and C++ guide](docs/guide/cpp.md).
+For Linux on arm64, `rayopdf-<version>-linux-arm64-static.tar.gz` holds the same static
+executable for aarch64. For macOS (11 or newer on Apple silicon, 10.15 or newer on Intel), take
+`rayopdf-<version>-macos-arm64.tar.gz` or `rayopdf-<version>-macos-x64.tar.gz`. Downloaded with
+`curl` it runs as it is. Downloaded with a browser, Gatekeeper refuses the unsigned program
+until you run `xattr -d com.apple.quarantine rayopdf`. On Windows x64, unpack
+`rayopdf-1.3.0-windows-x64.zip` and run `rayopdf.exe`. Every platform writes the same bytes for
+the same file and options.
+
+JavaScript runs RayoPDF as WebAssembly, in browsers and in Node.js 18 or newer. The npm package
+is attached to the release and is not on the npm registry: `npm install ./rayopdf-1.3.0.tgz`.
+See the [JavaScript guide](docs/guide/javascript.md). For C and C++, the `rayopdf-lib` archives
+hold a static library and its header; see the [C and C++ guide](docs/guide/cpp.md).
 
 **Container image** (see the [container guide](docs/guide/container.md)):
 
@@ -206,8 +205,8 @@ writable, 13 unsupported encryption.
   READoc's arXiv papers and GitHub READMEs, on olmOCR-bench's multi-column, table and arXiv math
   tests, and on a synthetic corpus with exact ground truth.
 - kordoc leads opendataloader-bench in RayoPDF's default output (0.939 against 0.917) and on its
-  headings; docling leads olmOCR-bench's headers and footers and the tables of PDFs rendered from
-  HTML; PyMuPDF and docling lead READoc's arXiv tables in the default output.
+  headings. docling leads olmOCR-bench's headers and footers and the tables of PDFs rendered from
+  HTML. PyMuPDF and docling lead READoc's arXiv tables in the default output.
 - Every benchmark, tool version and number, and how to reproduce them:
   [benchmarks](docs/benchmarks.md).
 
@@ -226,22 +225,22 @@ flowchart LR
 
 ## Limitations
 
-- **Not a renderer.** RayoPDF recovers text and structure; it does not render pages. A figure
-  drawn as vector graphics becomes an image only with `--figures=png`, and only on a page with a
-  figure caption; its labels are drawn where the PDF embeds their font, and shadings, patterns
-  and soft masks are drawn plainly.
-- **Scans need the OCR add-on**, which takes seconds a page. Hebrew is not read yet; Arabic and
+- RayoPDF recovers text and structure and does not render pages. A figure drawn as vector
+  graphics becomes an image only with `--figures=png`, and only on a page with a figure caption.
+  Its labels are drawn where the PDF embeds their font, and shadings, patterns and soft masks
+  are drawn plainly.
+- Scans need the OCR add-on, which takes seconds a page. Hebrew is not read yet, and Arabic and
   Kannada are rough. Formulas on scanned pages stay text.
-- **Tables of scientific papers** are weaker in the default output than with READoc's
+- The tables of scientific papers are weaker in the default output than with READoc's
   conventions ([benchmarks](docs/benchmarks.md#readoc-300-documents-test-set)).
-- **Encrypted PDFs** need their password; certificate encryption is not supported.
-- **Memory** grows with the input file (it is mapped into memory) and, when images are written,
+- An encrypted PDF needs its password. Certificate encryption is not supported.
+- Memory grows with the input file (it is mapped into memory) and, when images are written,
   with the largest JPEG or JPEG 2000 image.
-- **Annotations** other than links, form fields and FreeText notes do not reach the Markdown:
-  highlights, underlines, strike-outs and comments are listed in the JSON output's `annotations`;
-  stamps and drawings are not read.
-- **XFA forms**: fields that live only in a form's XFA data are not read; the Markdown starts
-  with a comment that says so.
+- Annotations other than links, form fields and FreeText notes do not reach the Markdown.
+  Highlights, underlines, strike-outs and comments are listed in the JSON output's
+  `annotations`; stamps and drawings are not read.
+- Fields that live only in a form's XFA data are not read. The Markdown then starts with a
+  comment that says so.
 
 ## Documentation
 

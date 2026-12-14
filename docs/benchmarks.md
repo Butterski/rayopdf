@@ -1,12 +1,12 @@
 # Benchmarks
 
 Where RayoPDF 1.3.0 stands against other PDF converters, on public benchmarks and on test sets
-of this project. RayoPDF 1.3.0 converts most documents exactly as 1.2.0 did; its new outputs
+of this project. RayoPDF 1.3.0 converts most documents exactly as 1.2.0 did. Its new outputs
 (vector figures as images, internal links, JSON spans) are opt-in, and every number of the
 strict gate it changed rose or stayed within 0.0001 of 1.2.0's. Every number on this page was
 measured by this project on one machine, unless it is marked *claimed*. The
-[dated records](benchmarks/README.md) hold every number of every version; this page summarises
-them.
+[dated records](benchmarks/README.md) hold every number of every version, and this page
+summarises them.
 
 - [Summary](#summary)
 - [Machine and dates](#machine-and-dates)
@@ -21,16 +21,18 @@ them.
 
 ## Summary
 
-- **Quality.** With each benchmark's conventions, RayoPDF scores highest overall on
-  opendataloader-bench (0.944), on READoc's arXiv papers (text, headings, tables and formulas)
-  and GitHub READMEs, on olmOCR-bench's multi-column, table and arXiv math tests, and on a
-  synthetic corpus with exact ground truth. Other tools lead in some places: see
-  [Where other tools lead](#where-other-tools-lead).
-- **Speed.** RayoPDF converts a one-page PDF in 0.96 ms as a fresh process, 18 times faster than
-  pdftotext and more than 1,000 times faster than opendataloader, markitdown, PyMuPDF and
-  docling, and 2,233 pages a second on one core in a running process.
-- **Scope.** RayoPDF reads the PDF's text layer. Scanned pages need its OCR add-on. Converters
-  built on large vision models were not run; on scanned pages they are expected to be stronger.
+With each benchmark's conventions, RayoPDF scores highest overall on opendataloader-bench
+(0.944), on READoc's arXiv papers (text, headings, tables and formulas) and GitHub READMEs, on
+olmOCR-bench's multi-column, table and arXiv math tests, and on a synthetic corpus with exact
+ground truth. Other tools lead in some places: see
+[Where other tools lead](#where-other-tools-lead).
+
+RayoPDF converts a one-page PDF in 0.96 ms as a fresh process, 18 times faster than pdftotext
+and more than 1,000 times faster than opendataloader, markitdown, PyMuPDF and docling. In a
+running process it converts 2,233 pages a second on one core.
+
+RayoPDF reads the PDF's text layer, and scanned pages need its OCR add-on. Converters built on
+large vision models were not run. On scanned pages they are expected to be stronger.
 
 ## Machine and dates
 
@@ -147,7 +149,7 @@ evaluator against the same ground truth: opendataloader hybrid 0.907, nutrient (
 | Tool | arXiv math | Headers and footers | Long tiny text | Multi-column | Tables |
 |---|---:|---:|---:|---:|---:|
 | RayoPDF 1.3.0, the benchmark's conventions | **0.860** | 0.891 | **0.525** | **0.764** | **0.656** |
-| RayoPDF 1.3.0, default output | – | 0.890 | 0.509 | 0.733 | 0.649 |
+| RayoPDF 1.3.0, default output | n/a | 0.890 | 0.509 | 0.733 | 0.649 |
 | docling | 0.000 | **0.898** | 0.523 | 0.695 | 0.610 |
 | liteparse | 0.538 | 0.554 | 0.240 | 0.662 | 0.559 |
 | PyMuPDF | 0.000 | 0.385 | 0.337 | 0.667 | 0.615 |
@@ -157,10 +159,10 @@ evaluator against the same ground truth: opendataloader hybrid 0.907, nutrient (
 | markitdown | 0.000 | 0.386 | 0.312 | 0.393 | 0.249 |
 | kordoc 4.24.66, OCR off | 0.000 | 0.421 | 0.308 | 0.490 | 0.534 |
 
-The arXiv math tests need LaTeX, so the default output (Unicode formulas) is not scored on them.
-60 of these 1,269 pages have no text layer, 23 of them in "long tiny text"; with the OCR add-on
-RayoPDF passes 0.874 / 0.869 / 0.750 / 0.704 of the last four categories in its default output,
-against docling with OCR's 0.873 / 0.769 / 0.733 / 0.684.
+The arXiv math tests need LaTeX, so the default output (Unicode formulas) is not scored on them
+(n/a). 60 of these 1,269 pages have no text layer, 23 of them in "long tiny text". With the OCR
+add-on RayoPDF passes 0.874 / 0.869 / 0.750 / 0.704 of the last four categories in its default
+output, against docling with OCR's 0.873 / 0.769 / 0.733 / 0.684.
 
 ### READoc, 300 documents (test set)
 
@@ -170,11 +172,11 @@ arXiv papers (150):
 |---|---:|---:|---:|---:|---:|
 | RayoPDF 1.3.0, the benchmark's conventions | **0.893** | **0.719** | **0.730** | **0.687** | 0.983 |
 | RayoPDF 1.3.0, `--math=latex` alone | 0.887 | 0.718 | 0.609 | 0.685 | 0.983 |
-| RayoPDF 1.3.0, default output | 0.804 | 0.716 | 0.604 | – | 0.982 |
+| RayoPDF 1.3.0, default output | 0.804 | 0.716 | 0.604 | n/a | 0.982 |
 | docling | 0.841 | 0.403 | 0.656 | 0.001 | **0.984** |
 | liteparse | 0.826 | 0.254 | 0.407 | 0.369 | 0.969 |
 | PyMuPDF | 0.754 | 0.515 | 0.685 | 0.001 | 0.976 |
-| kordoc 4.24.66 | 0.787 | 0.297 | 0.322 | – | 0.958 |
+| kordoc 4.24.66 | 0.787 | 0.297 | 0.322 | n/a | 0.958 |
 
 GitHub READMEs (150):
 
@@ -187,8 +189,9 @@ GitHub READMEs (150):
 | opendataloader | 0.803 | 0.763 | 0.990 |
 | kordoc 4.24.66 | 0.835 | 0.405 | 0.981 |
 
-The READoc keys are `text_eds`, `head_teds`, `table_teds`, `inline_eds` and `seg_kt`; the other
-tools' values for every key are in the [baselines](benchmarks/baselines-2026-11-05.md#6-readoc-300-holdout-aggregate-only).
+The READoc keys are `text_eds`, `head_teds`, `table_teds`, `inline_eds` and `seg_kt`, and n/a
+marks a key that was not scored. The other tools' values for every key are in the
+[baselines](benchmarks/baselines-2026-11-05.md#6-readoc-300-holdout-aggregate-only).
 
 ### Synthetic corpus
 
@@ -200,21 +203,22 @@ every tool ran on:
 | RayoPDF 1.3.0 | **0.960** / **0.986** / **0.942** / **0.971** | **0.972** / **0.978** / **0.933** / **0.953** | **0.935** / 0.792 / **0.853** / **0.848** |
 | docling | 0.925 / 0.870 / 0.802 / 0.560 | 0.939 / 0.881 / 0.832 / 0.599 | 0.910 / **0.877** / 0.802 / 0.513 |
 | Best text-layer tool | 0.920 / 0.845 / 0.845 / 0.628 | 0.931 / 0.775 / 0.857 / 0.594 | 0.909 / 0.774 / 0.751 / 0.562 |
-| kordoc 4.24.66 | 0.923 / 0.852 / 0.793 / 0.468 | 0.925 / 0.577 / 0.749 / 0.498 | – |
+| kordoc 4.24.66 | 0.923 / 0.852 / 0.793 / 0.468 | 0.925 / 0.577 / 0.749 / 0.498 | n/a |
 
-"Best text-layer tool" takes the best of the six for each number (PyMuPDF or liteparse). On the
-two producers added later (Chromium without tags and ConTeXt), which no other tool ran on,
-RayoPDF scores 0.965 / 0.900 / 0.929 / 0.915 (1.1.0: 0.964 / 0.889 / 0.929 / 0.866; monospace
-fonts named Typewriter are code since 1.2).
+"Best text-layer tool" takes the best of the six for each number (PyMuPDF or liteparse), and n/a
+marks a set the tool was not run on. On the two producers added later (Chromium without tags and
+ConTeXt), which no other tool ran on, RayoPDF scores 0.965 / 0.900 / 0.929 / 0.915. 1.1.0 scored
+0.964 / 0.889 / 0.929 / 0.866, before monospace fonts named Typewriter were read as code.
 
 ### DocLayNet and OmniParseBench
 
-Only RayoPDF writes the block positions these scorers read, so no other tool is listed.
+Only RayoPDF writes the block positions these scorers read, so no other tool is listed. n/a marks
+a run that was not made.
 
 | Benchmark | Measures | RayoPDF 1.3.0 | With the OCR add-on |
 |---|---|---|---|
-| DocLayNet, val split (6,489 pages) | text kept / page headers and footers F1 / headings F1 / lists F1 / footnotes F1 / tables F1 | 0.988 / 0.635 / 0.775 / 0.732 / 0.766 / 0.777 | – |
-| DocLayNet, test split (4,999 pages) | the same | 0.983 / 0.508 / 0.733 / 0.687 / 0.711 / 0.779 | – |
+| DocLayNet, val split (6,489 pages) | text kept / page headers and footers F1 / headings F1 / lists F1 / footnotes F1 / tables F1 | 0.988 / 0.635 / 0.775 / 0.732 / 0.766 / 0.777 | n/a |
+| DocLayNet, test split (4,999 pages) | the same | 0.983 / 0.508 / 0.733 / 0.687 / 0.711 / 0.779 | n/a |
 | OmniParseBench, first half (1,074 pages) | headline / text / tables / layout | 0.715 / 0.704 / 0.612 / 0.830 | 0.757 / 0.770 / 0.620 / 0.883 |
 | OmniParseBench, second half (1,075 pages) | the same | 0.686 / 0.699 / 0.557 / 0.803 | 0.738 / 0.777 / 0.566 / 0.873 |
 
@@ -226,14 +230,13 @@ Only RayoPDF writes the block positions these scorers read, so no other tool is 
 | docling with OCR | 0.754 / 0.717 / 0.670 / 0.530 | 0.700 / 0.666 / 0.671 / 0.536 | **0.251** |
 | Tesseract | 0.856 / 0.000 / 0.013 / 0.219 | 0.847 / 0.000 / 0.015 / 0.236 | 0.211 |
 
-docling with OCR writes nothing for JPEG 2000 pages in JP2 files (49 of the 362); without them
+docling with OCR writes nothing for JPEG 2000 pages in JP2 files (49 of the 362). Without them
 it scores NID 0.873. Text-layer tools write nothing on these pages, and empty output already
 passes 0.133 of olmOCR-bench's old-scan tests. On 63 image-only PDFs in nine scripts, RayoPDF with
 the add-on and its script pack has a pooled character error rate of 0.172 and a word F1 of
 0.771 (1.2.0: 0.203 and 0.718; right-to-left text on turned lines). These pages are development
-data with no held-out split: the add-on's script routing and
-Kannada's word gap were tuned on them, so the two numbers are in-sample, not a measure of
-unseen pages.
+data with no held-out split. The add-on's script routing and Kannada's word gap were tuned on
+them, so the two numbers are in-sample, not a measure of unseen pages.
 
 ## Speed
 
@@ -248,25 +251,24 @@ SafeDocs document 0000348 (33 pages).
 | pdftotext (plain text only) | Poppler 25.03 | 17 ms | 18 | 46 ms | 4.3 | 18 MiB |
 | liteparse | 2.18.0 | 27 ms | 28 | 138 ms | 13 | 33 MiB |
 | edgeparse | 0.3.2 | 45 ms | 47 | 306 ms | 29 | 27 MiB |
-| kordoc | 4.24.66 | 773 ms | – | 1,667 ms | – | 195 MiB |
+| kordoc | 4.24.66 | 773 ms | n/a | 1,667 ms | n/a | 195 MiB |
 | opendataloader | 2.5.19 | 1,074 ms | 1,119 | 3,705 ms | 350 | 250 MiB |
 | markitdown | 0.1.9 | 1,236 ms | 1,288 | 3,143 ms | 297 | 104 MiB |
 | PyMuPDF | 2.1, layout on | 4,749 ms | 4,947 | 70,092 ms | 6,612 | 346 MiB |
 | docling | 2.147.0, no OCR | 9,490 ms | 9,885 | 93,052 ms | 8,778 | 1,905 MiB |
 
-kordoc was timed on another day, while other jobs ran on the machine's other cores; its
-factors are not given. This compares the time to a finished file, not identical output: the
-tools differ in what they recover (above). A fresh process pays each tool's start: the Python
-tools import their packages and models, opendataloader starts a Java VM. Inside one running
-process the gap is smaller: edgeparse takes about 5 ms a page there, PyMuPDF and docling about
-2 s.
+kordoc was timed on another day, while other jobs ran on the machine's other cores, so its
+factors are not given (n/a). This compares the time to a finished file, not identical output:
+the tools differ in what they recover (above). A fresh process pays each tool's start: the
+Python tools import their packages and models, and opendataloader starts a Java VM. Inside one
+running process the gap is smaller: edgeparse takes about 5 ms a page there, PyMuPDF and
+docling about 2 s.
 
-- **Four cores:** RayoPDF reads the report's pages on threads and takes 7.4 ms; the other tools
-  take 38 ms to 42 s.
-- **In a running process** (`--batch`, `--serve --json`): 2,233 pages a second on one core over
-  opendataloader-bench's 200 pages, a median of 0.37 ms a page.
-- **Memory:** with images off, the median peak per document is 1.4 to 3.0 MiB on each corpus;
-  see the [release check](benchmarks/release-check-2026-12-14.md#e-footprint) for every corpus.
+On four cores RayoPDF reads the report's pages on threads and takes 7.4 ms, and the other tools
+take 38 ms to 42 s. In a running process (`--batch`, `--serve --json`) it converts 2,233 pages a
+second on one core over opendataloader-bench's 200 pages, a median of 0.37 ms a page. With
+images off, the median peak memory per document is 1.4 to 3.0 MiB on each corpus. The
+[release check](benchmarks/release-check-2026-12-14.md#e-footprint) lists every corpus.
 
 ### Speed by version
 
@@ -288,42 +290,45 @@ static program takes 0.22 ms in the same timer.
 | 0.4.0 | 2,188 | 0.91 ms | pipe tables and ASCII quotes, a small trained model for page headers and footers, table and formula rules (they cost 1.1 %: 0.3.0 gave 2,212 and 0.90 ms in the same runs) |
 | 0.5.0 | 2,207 | 0.91 ms | figure-text, small-capitals and LaTeX-table options, LaTeX from font codes, table, heading, list and furniture rules; speed work won back their cost (0.4.0 gave 2,194 and 0.91 ms in the same runs) |
 | 1.1.0 | 2,228 | 0.88 ms | the fresh process: one-time work built in, fewer pages of memory touched, the heaviest pages' parsing; output unchanged (1.0.0 gave 2,203 and 0.92 ms in the same runs) |
-| 1.2.0 | 2,227 | 0.90 ms | form fields and annotations as text, more of the document in JSON, HTML and text output, Linux arm64 and macOS with the same output, table and monospace rules (they cost 0.2 % to 0.6 % of instructions; the fresh time held with `src/hot.ld` regenerated: 1.1.0 gave 2,222 and 0.90 ms in the same runs) |
-| 1.3.0 | 2,233 | 0.88 ms | vector figures as images, internal links, JSON spans and images in memory for Python (all opt-in), 32 fixes; the speed round took back the fixes' cost, and hot code is placed in steps of 5 % of use (1.2.0 gave 2,237 and 0.89 ms in the same runs; documents of 4 to 39 pages are 0.2 % to 0.5 % slower) |
+| 1.2.0 | 2,227 | 0.90 ms | form fields and annotations as text, more of the document in JSON, HTML and text output, Linux arm64 and macOS with the same output, table and monospace rules (they cost 0.2 % to 0.6 % of instructions) |
+| 1.3.0 | 2,233 | 0.88 ms | vector figures as images, internal links, JSON spans and images in memory for Python (all opt-in), 32 fixes; the speed round took back the fixes' cost |
+
+For 1.2.0 the fresh time held with `src/hot.ld` regenerated, and 1.1.0 gave 2,222 and 0.90 ms in
+the same runs. In 1.3.0 hot code is placed in steps of 5 % of use. 1.2.0 gave 2,237 and 0.89 ms
+in the same runs, and documents of 4 to 39 pages are 0.2 % to 0.5 % slower than with 1.2.0.
 
 Every speed change is profiled and kept only if a pinned A/B measurement shows it faster, and
 it leaves the output byte for byte the same on every benchmark.
 
 ## Where other tools lead
 
-- **kordoc on opendataloader-bench.** In RayoPDF's default output kordoc leads overall (0.939
-  against 0.917). With the benchmark's conventions RayoPDF leads overall (0.944) and on text,
-  but kordoc still leads on headings (0.934 against 0.927) and, by 0.0003, on tables (0.9369
-  against 0.9366).
-  With OCR, kordoc leads clearly (0.964 against 0.924), because its OCR reads tables set as
-  images. Two *claimed* results, kordoc 4.15.7 in a plain-output mode (0.949) and LM-Kit One
-  (0.948), are above RayoPDF's 0.944. On every other benchmark, kordoc trails RayoPDF.
-- **docling on olmOCR-bench's headers and footers** (0.898 against 0.891 with the conventions,
-  0.890 in the default output), and on its long tiny text in the default output (0.523 against
-  0.509; with the conventions RayoPDF leads, 0.525).
-- **docling on HTML-rendered tables:** on the synthetic test set rendered from HTML by WeasyPrint,
-  docling's tables score 0.877 against RayoPDF's 0.792.
-- **docling on READoc's arXiv reading order** (0.984 against 0.983).
-- **PyMuPDF and docling on READoc's arXiv tables outside READoc's conventions:** 0.685 and 0.656
+- kordoc leads opendataloader-bench in RayoPDF's default output (0.939 against 0.917). With the
+  benchmark's conventions RayoPDF leads overall (0.944) and on text, but kordoc still leads on
+  headings (0.934 against 0.927) and, by 0.0003, on tables (0.9369 against 0.9366). With OCR,
+  kordoc leads clearly (0.964 against 0.924), because its OCR reads tables set as images. Two
+  *claimed* results, kordoc 4.15.7 in a plain-output mode (0.949) and LM-Kit One (0.948), are
+  above RayoPDF's 0.944. On every other benchmark, kordoc trails RayoPDF.
+- docling leads olmOCR-bench's headers and footers (0.898 against 0.891 with the conventions,
+  0.890 in the default output), and its long tiny text in the default output (0.523 against
+  0.509). With the conventions RayoPDF leads there, at 0.525.
+- On the synthetic test set rendered from HTML by WeasyPrint, docling's tables score 0.877
+  against RayoPDF's 0.792.
+- docling leads READoc's arXiv reading order (0.984 against 0.983).
+- Outside READoc's conventions, PyMuPDF and docling lead READoc's arXiv tables: 0.685 and 0.656
   against RayoPDF's 0.604 in the default output and 0.609 with `--math=latex` alone. In the
   default output docling and liteparse also lead its arXiv text (0.841 and 0.826 against 0.804),
   because READoc's ground truth writes formulas as LaTeX.
-- **docling with OCR** on olmOCR-bench's old scans (0.251 against 0.213) and on
+- docling with OCR leads olmOCR-bench's old scans (0.251 against 0.213) and
   opendataloader-bench's tables (0.925 against 0.915).
 
 ## What was not measured
 
-- **Converters built on vision-language models**, such as olmOCR, MinerU and marker, were not run:
-  they are built to run on a GPU (marker and MinerU take 6 to 54 seconds a page on a CPU, by
+- Converters built on vision-language models, such as olmOCR, MinerU and marker, were not run.
+  They are built to run on a GPU (marker and MinerU take 6 to 54 seconds a page on a CPU, by
   opendataloader-bench's figures). marker and MinerU appear only through the outputs that
   opendataloader-bench ships (above). On scanned pages they are expected to be stronger than
   RayoPDF's OCR add-on: the olmOCR-2 model *claims* 82.4 on all of olmOCR-bench, scans included.
-- **Commercial services** were not run.
+- Commercial services were not run.
 - RayoPDF is the only tool measured on DocLayNet and OmniParseBench here, because their scorers
   need block positions that only RayoPDF's JSON gives.
 
