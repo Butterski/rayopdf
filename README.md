@@ -150,12 +150,18 @@ Options go after the paths, in any order. The most used:
 | `--ocr=off` / `--ocr=force` | Never start the OCR add-on, or also OCR pages that already carry an invisible OCR text layer. |
 | `--report` | Print one JSON record with the document's counters (pages, repairs, OCR, …). |
 | `--workers=N` | Threads (1 to 64). The output never depends on it. |
+| `--quiet` | No summary line on a terminal and no hints after errors. |
 
 `rayopdf --help` lists every option. More options adapt the output to a reader's conventions
 (`--quotes`, `--small-caps`, `--figure-text`, `--tables=pipe-latex`), and `--batch` takes
 `--recursive`, `--skip-unchanged` and `--report=FILE`. The
 [command-line guide](docs/guide/cli.md) explains each of them, and the
 [output formats guide](docs/guide/formats.md) describes what is written.
+
+On a terminal `--convert` ends with one summary line on standard error
+(`✓ paper.pdf → paper.md · 12 pages · 9.1 ms`), `--batch` with one for the folder, and an error
+is followed by a hint (`rayopdf: hint: did you mean --figures=png?`). Through a pipe or from a
+script a conversion that succeeds prints nothing.
 
 Text that could not be read is never dropped silently: a `<!-- rayopdf: ... -->` comment marks
 the place, for example a page without a text layer. Text a reader cannot see is the exception:

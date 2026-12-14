@@ -82,9 +82,10 @@ Markdown cannot be written (exit code 12), add `-u "$(id -u):$(id -g)"`.
 rayopdf --convert paper.pdf paper.md
 ```
 
-The command prints nothing on success and exits 0. Images are written to `paper-images/` beside
-`paper.md` and linked from it. Output `-` writes the Markdown to standard output (then no images
-are written):
+Through a pipe or from a script the command prints nothing on success and exits 0 (on a
+terminal, 1.4.0 and later print one summary line on stderr; `--quiet` leaves it out). Images are
+written to `paper-images/` beside `paper.md` and linked from it. Output `-` writes the Markdown
+to standard output (then no images are written):
 
 ```sh
 rayopdf --convert paper.pdf -
@@ -127,9 +128,8 @@ Options go after the output path, in any order:
 `--format=json`, `--page-markers` and `--front-matter` are not in releases before 0.2.0,
 `--plain`, `--tables`, `--furniture`, `--format=chunks` and `--format=inspect` not before
 0.3.0, `--json-detail`, `--format=text`, `--format=html`, `--chunk-overlap` and `--chunk-by` not
-before 1.2.0, `--figures` and `--internal-links` not before 1.3.0, and `--hidden-text` not
-before 1.4.0 (older releases keep hidden text): check `rayopdf --help`
-lists them.
+before 1.2.0, `--figures` and `--internal-links` not before 1.3.0, and `--hidden-text` and
+`--quiet` not before 1.4.0 (older releases keep hidden text): check `rayopdf --help` lists them.
 `--front-matter` and `--page-markers` have no effect with `--format=json`, whose `metadata` and
 per-block `page` carry the same information.
 
@@ -178,7 +178,9 @@ A line `quit` or the end of input ends the session.
 The exit code says whether the output was written: 0 converted; 2 bad arguments; 3 input not
 readable (missing, not a file, over 4 GiB); 10 corrupt beyond repair (or not a PDF); 11 password
 required (`--password=PW`); 12 output not writable; 13 unsupported encryption. A converted
-document can still have parts without text. `--report` prints one JSON line with the counts:
+document can still have parts without text. On a terminal an error is followed by a line
+`rayopdf: hint: ...` saying what to try (1.4.0 and later). `--report` prints one JSON line with
+the counts:
 
 ```sh
 rayopdf --convert paper.pdf paper.md --report

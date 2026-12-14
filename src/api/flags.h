@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace RayoPdf::Api {
 
@@ -29,5 +30,10 @@ enum class FlagStatus { Taken, Unknown, Invalid };
 
 // One flag of a conversion into `options`; Invalid with `error` for a known flag with a bad value.
 FlagStatus ParseDocumentFlag(std::string_view arg, DocumentOptions& options, std::string& error);
+
+// The values the error of `flag` (without "=", e.g. "--format") names, in its order, for the
+// command line's "did you mean" hint; empty for a flag of numbers or free text, and for an unknown
+// flag.
+std::vector<std::string_view> FlagValues(std::string_view flag);
 
 } // namespace RayoPdf::Api

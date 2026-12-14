@@ -265,4 +265,24 @@ FlagStatus ParseDocumentFlag(std::string_view arg, DocumentOptions& options, std
     return FlagStatus::Taken;
 }
 
+std::vector<std::string_view> FlagValues(std::string_view flag) {
+    // Each flag's values as ParseDocumentFlag's message for it lists them.
+    if (flag == "--images") return {"none"};
+    if (flag == "--annotations") return {"all", "links", "none"};
+    if (flag == "--ocr") return {"auto", "off", "force"};
+    if (flag == "--math") return {"unicode", "latex"};
+    if (flag == "--format") return {"markdown", "json", "chunks", "inspect", "text", "html"};
+    if (flag == "--chunk-by") return {"size", "page"};
+    if (flag == "--json-detail") return {"blocks", "lines", "words"};
+    if (flag == "--furniture") return {"drop", "keep"};
+    if (flag == "--tables") return {"auto", "html", "pipe", "pipe-latex"};
+    if (flag == "--quotes") return {"keep", "ascii"};
+    if (flag == "--small-caps") return {"lower", "keep"};
+    if (flag == "--figure-text") return {"keep", "drop"};
+    if (flag == "--figures") return {"none", "png"};
+    if (flag == "--internal-links") return {"drop", "keep"};
+    if (flag == "--hidden-text") return {"drop", "keep"};
+    return {};
+}
+
 } // namespace RayoPdf::Api

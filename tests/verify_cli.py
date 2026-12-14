@@ -6,8 +6,9 @@ one), --batch (records, exit codes, subfolders, skipping, the same files and rec
 workers) and --serve --json (several requests, malformed ones among them, answers in request order
 with 1 and 4 workers), and the output options (--format=json, --format=chunks, --chunk-chars,
 --format=inspect, --format=text, --format=html, --page-markers, --front-matter, --furniture,
---plain, --tables) and IN.pdf "-" (standard input). It builds the PDFs it needs in a temporary
-directory (none are committed) and never times anything.
+--plain, --tables) and IN.pdf "-" (standard input), the help, the hints after errors, --quiet and
+the summary line on a terminal (a pseudo-terminal, POSIX only). It builds the PDFs it needs in a
+temporary directory (none are committed) and never times anything.
 
 Usage:
   python3 tests/verify_cli.py --binary build/release/rayopdf [--emulator wine]
@@ -722,6 +723,115 @@ def check_figures(c: Checker, work: Path) -> None:
             (out / "served-images" / "p1-1.png").is_file(), repr(lines)[:300])
 
 
+def run_on_terminal(c: Checker, args: list[str], env: dict[str, str]) -> tuple[int, bytes, bytes]:
+    """Runs the binary with standard error on a pseudo-terminal: its exit code, standard output and
+    what the terminal received."""
+    import pty
+    master, slave = pty.openpty()
+    try:
+        proc = subprocess.Popen([*c.command, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=slave, env=env)
+    finally:
+        os.close(slave)
+    received = b""
+    while True:
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:  # EIO once the binary has closed the terminal
+            break
+        if not chunk:
+            break
+        received += chunk
+    os.close(master)
+    stdout, _ = proc.communicate(timeout=300)
+    return proc.returncode, stdout, received
+
+
+def check_terminal(c: Checker, work: Path, hello: str) -> None:
+    """On a terminal --convert and --batch end with one summary line on standard error, with colour
+    unless NO_COLOR is set; --quiet leaves it out, and so does an output on standard output."""
+    env = {k: v for k, v in os.environ.items() if k not in ("NO_COLOR", "LC_CTYPE", "LANG")}
+    env.update({"LC_ALL": "C.UTF-8", "TERM": "xterm"})
+    out = str(work / "terminal.md")
+    code, stdout, seen = run_on_terminal(c, ["--convert", hello, out], env)
+    c.check("summary line on a terminal", code == 0 and stdout == b"" and b"\x1b[32m\xe2\x9c\x93\x1b[0m " in seen and
+            f"{hello} \u2192 {out} \u00b7 1 page \u00b7 ".encode() in seen and b" ms" in seen and
+            seen.count(b"\n") == 1, repr(seen))
+    code, _, seen = run_on_terminal(c, ["--convert", hello, out], {**env, "NO_COLOR": "1"})
+    c.check("summary line without colour", code == 0 and b"\x1b" not in seen and
+            seen.startswith(f"\u2713 {hello} \u2192 {out}".encode()), repr(seen))
+    code, _, seen = run_on_terminal(c, ["--convert", hello, out], {**env, "NO_COLOR": "1", "LC_ALL": "C"})
+    c.check("summary line in ASCII", code == 0 and seen.startswith(f"{hello} -> {out}, 1 page, ".encode()),
+            repr(seen))
+    code, _, seen = run_on_terminal(c, ["--convert", hello, out, "--quiet"], env)
+    c.check("no summary line with --quiet", code == 0 and seen == b"", repr(seen))
+    code, stdout, seen = run_on_terminal(c, ["--convert", hello, "-"], env)
+    c.check("no summary line for standard output", code == 0 and b"Hello World" in stdout and seen == b"",
+            repr(seen))
+    code, _, seen = run_on_terminal(c, ["--convert", str(work / "missing.pdf"), out], env)
+    c.check("coloured error and hint on a terminal", code == 3 and b"\x1b[1;31mrayopdf:\x1b[0m cannot open" in seen
+            and b"rayopdf: \x1b[36mhint:\x1b[0m check the path" in seen, repr(seen))
+    source = work / "terminal-in"
+    source.mkdir()
+    (source / "hello.pdf").write_bytes(Path(hello).read_bytes())
+    target = work / "terminal-out"
+    code, _, seen = run_on_terminal(c, ["--batch", str(source), str(target)], {**env, "NO_COLOR": "1"})
+    c.check("batch summary line on a terminal", code == 0 and
+            seen.startswith(f"\u2713 1 file \u2192 {target}/ \u00b7 1 page \u00b7 ".encode()), repr(seen))
+
+
+def check_hints(c: Checker, work: Path, hello: str) -> None:
+    """Help and errors through a pipe: the help has no escape sequence, a usage error gets the
+    nearest option or value as a hint before its last line, a document error its hint, and --quiet
+    leaves the hints out (never the errors). --quiet is no flag of a serve request."""
+    r = c.run("--help")
+    help_text = r.stdout.replace(b"\r\n", b"\n")
+    c.check("help", r.returncode == 0 and b"--convert" in help_text and b"\nExamples:\n" in help_text and
+            b"\x1b" not in help_text, repr(r.stdout[:200]))
+    r = c.run()
+    stderr = r.stderr.replace(b"\r\n", b"\n")
+    c.check("no arguments", r.returncode == 2 and r.stdout == b"" and stderr.startswith(b"Usage:\n") and
+            stderr.endswith(b"Try 'rayopdf --help' for every option.\n"), repr(r.stderr))
+    r = c.run("--frobnicate")
+    c.check("unknown option", r.returncode == 2 and r.stderr.replace(b"\r\n", b"\n") ==
+            b"rayopdf: unknown option: --frobnicate\nTry 'rayopdf --help'.\n", repr(r.stderr))
+    out = str(work / "hint.md")
+    r = c.run("--convert", hello, out, "--figure=png")
+    c.check("hint for an unknown option", r.returncode == 2 and r.stderr.replace(b"\r\n", b"\n") ==
+            b"rayopdf: unknown option: --figure=png\nrayopdf: hint: did you mean --figures=png?\n"
+            b"Try 'rayopdf --help'.\n", repr(r.stderr))
+    r = c.run("--convert", hello, out, "--format=mardown")
+    c.check("hint for a bad value", r.returncode == 2 and b"rayopdf: hint: did you mean --format=markdown?" in r.stderr
+            and r.stderr.replace(b"\r\n", b"\n").endswith(b"Try 'rayopdf --help'.\n"), repr(r.stderr))
+    r = c.run("--convert", hello, out, "--format=mardown", "--quiet")
+    c.check("no usage hint with --quiet", r.returncode == 2 and b"hint:" not in r.stderr and
+            b"--format takes" in r.stderr, repr(r.stderr))
+    missing = str(work / "missing.pdf")
+    r = c.run("--convert", missing, out)
+    c.check("hint for a missing input", r.returncode == 3 and
+            b"rayopdf: hint: check the path; a relative path starts from the current folder" in r.stderr,
+            repr(r.stderr))
+    r = c.run("--convert", missing, out, "--quiet")
+    c.check("no hint with --quiet", r.returncode == 3 and b"cannot open" in r.stderr and b"hint:" not in r.stderr,
+            repr(r.stderr))
+    not_pdf = c.write("hint-text.pdf", b"<!DOCTYPE html>\n<html></html>\n" * 20)
+    r = c.run("--convert", not_pdf, out)
+    c.check("hint for a file that is not a PDF", r.returncode == 10 and
+            b"rayopdf: hint: the file does not start like a PDF" in r.stderr, repr(r.stderr))
+    r = c.run("--inspect", missing)
+    c.check("hint after an inspect error", r.returncode == 3 and b"rayopdf: hint: check the path" in r.stderr,
+            repr(r.stderr))
+    r = c.run("--convert", hello, out, "--quiet")
+    c.check("--quiet with --convert", r.returncode == 0 and r.stderr == b"" and
+            "Hello World" in Path(out).read_text(encoding="utf-8"), repr(r.stderr))
+    c.check("--quiet with --inspect", c.run("--inspect", hello, "--quiet").returncode == 0)
+    request = json.dumps({"id": 1, "input": hello, "args": ["--quiet"]}).encode() + b"\n"
+    answers = records(c.run("--serve", "--json", stdin=request).stdout)
+    answer = answers[1] if len(answers) > 1 else {}
+    c.check("--quiet is no serve request flag", answer.get("code") == 2 and "--quiet" in answer.get("error", ""),
+            repr(answer))
+
+
 def check_standard_input(c: Checker, work: Path, hello: str, emulated: bool) -> None:
     """IN.pdf "-": --convert and --inspect read the PDF from standard input, with the output and
     record of the file; empty input is not a PDF; a failed read is an unreadable input, not the end
@@ -778,10 +888,7 @@ def main() -> int:
 
         r = c.run("--version")
         c.check("version", r.returncode == 0 and r.stdout.startswith(b"rayopdf "), repr(r.stdout))
-        r = c.run("--help")
-        c.check("help", r.returncode == 0 and b"--convert" in r.stdout)
-        c.check("no arguments", c.run().returncode == 2)
-        c.check("unknown argument", c.run("--frobnicate").returncode == 2)
+        check_hints(c, work, hello)
         c.check("convert without output", c.run("--convert", hello).returncode == 2)
         c.check("bad page range", c.run("--convert", hello, out, "--pages=3-1").returncode == 2)
         c.check("two modes", c.run("--convert", hello, out, "--inspect", hello).returncode == 2)
@@ -926,6 +1033,8 @@ def main() -> int:
         check_text(c, work, hello)
         check_html(c, work, hello)
         check_standard_input(c, work, hello, args.emulator is not None)
+        if os.name == "posix" and args.emulator is None:
+            check_terminal(c, work, hello)
         check_batch(c, work, picture)
         if os.name == "posix" and args.emulator is None and os.geteuid() != 0:
             check_batch_unreadable(c, work)

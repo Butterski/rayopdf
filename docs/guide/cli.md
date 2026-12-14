@@ -2,7 +2,7 @@
 
 `rayopdf` converts PDF files to Markdown, JSON, chunks for retrieval or an HTML layout view. This
 page explains every command and option. [Output formats](formats.md) describes what each format
-contains. `rayopdf --help` prints a short version of this page.
+contains. `rayopdf --help` prints a short version of this page, grouped by task, with examples.
 
 - [Commands](#commands)
 - [Converting one PDF](#converting-one-pdf)
@@ -12,17 +12,20 @@ contains. `rayopdf --help` prints a short version of this page.
 - [A folder of PDFs: `--batch`](#a-folder-of-pdfs---batch)
 - [A long-running process: `--serve --json`](#a-long-running-process---serve---json)
 - [Document properties: `--inspect`](#document-properties---inspect)
+- [Messages on a terminal](#messages-on-a-terminal)
 - [Exit codes](#exit-codes)
 
 ## Commands
 
 ```sh
 rayopdf --convert IN.pdf OUT.md [options]
-rayopdf --batch IN-FOLDER OUT-FOLDER [options] [--recursive] [--skip-unchanged] [--report[=FILE]]
-rayopdf --serve --json [options] [--workers=N]
+rayopdf --batch IN-FOLDER OUT-FOLDER [options]
+rayopdf --serve --json [options]
 rayopdf --inspect IN.pdf [--password=PW]
 rayopdf --version | --help
 ```
+
+Without arguments `rayopdf` prints this synopsis on standard error and exits with code 2.
 
 Options go after the paths, in any order. On Windows the program is `rayopdf.exe`; paths and
 arguments are UTF-8. The output is byte for byte the same on every platform: Linux x64 and arm64,
@@ -36,10 +39,12 @@ Gatekeeper (it is not signed by a registered developer) until its quarantine fla
 rayopdf --convert report.pdf report.md
 ```
 
-The command prints nothing when it succeeds and exits with code 0. It writes `report.md` and the
-document's images to `report-images/` beside it, linked from the Markdown as
-`report-images/p<page>-<n>.<ext>`. An image is written as PNG, or as the PDF's own JPEG or
-JPEG 2000 data when that data shows what the PDF shows.
+The command prints nothing through a pipe; on a terminal it prints one summary line on standard
+error unless `--quiet` is given ([messages on a terminal](#messages-on-a-terminal)). It exits
+with code 0 when it succeeds. It writes `report.md` and the document's images to
+`report-images/` beside it, linked from the Markdown as `report-images/p<page>-<n>.<ext>`. An
+image is written as PNG, or as the PDF's own JPEG or JPEG 2000 data when that data shows what the
+PDF shows.
 
 The output `-` writes to standard output. Then no images are written unless `--images=DIR`
 names a folder:
@@ -146,6 +151,7 @@ The [OCR guide](ocr.md) explains the add-on.
 |---|---|
 | `--report` | Print one JSON record of the document to standard output (to standard error when OUT is `-` or `/dev/stdout`): status, pages, size, time and the counters behind the `<!-- rayopdf: ... -->` comments. [Output formats](formats.md#the-report-record) lists the fields. |
 | `--workers=N` | 1 to 64. With `--convert`: how many pages of the document are read at once (default: one a CPU, at most 4; a thread starts only when the pages read so far are worth it). With `--batch` and `--serve`: how many documents are converted at once. The output never depends on N. |
+| `--quiet` | No summary line on a terminal and no hints after errors; the errors stay. Every mode takes it; a `--serve` request's `args` and the C ABI do not. |
 
 ## Options for a reader's conventions
 
@@ -274,7 +280,38 @@ rayopdf --inspect file.pdf [--password=PW]
 `xref_sections`, `title`, `producer` and `creator` (when the PDF has them), `tagged`,
 `first_page` (its `width`, `height` and `rotate`) and `broken_objects`. The input `-` reads the
 PDF from standard input, as with `--convert`; `file` is then `-`. It takes `--password` and no
-other option.
+other option except `--quiet`.
+
+## Messages on a terminal
+
+When standard error is a terminal, `--convert` with an output file ends with one summary line:
+
+```text
+✓ paper.pdf → paper.md · 12 pages · 9.1 ms · 3 images · 1 page without text (install the OCR add-on)
+```
+
+The pages and the time are always there; the images, the pages without text and the hidden
+characters left out only when there are any. `--batch` ends with one line for the folder:
+`✓ 12 files → markdown/ · 340 pages · 4.20 s`, and `· 1 failed` when documents failed.
+
+After an error of `--convert`, `--inspect` or the arguments, a second line gives a hint:
+
+```text
+rayopdf: unknown option: --figure=png
+rayopdf: hint: did you mean --figures=png?
+Try 'rayopdf --help'.
+```
+
+A mistyped option or value gets the nearest one the program knows; a file that cannot be read, is
+not a PDF or is damaged gets a short explanation. `--batch` and `--serve` print no hints. The hints
+appear through a pipe too; the summary line only on a terminal.
+
+Colour is used only on a terminal, and not when the `NO_COLOR` environment variable is set to a
+value or `TERM` is `dumb`. The check mark, the arrow and the middle dots appear when the locale
+(`LC_ALL`, `LC_CTYPE` or `LANG`) names UTF-8, on Windows when the console's code page is UTF-8;
+otherwise the line reads `paper.pdf -> paper.md, 12 pages, 9.1 ms`. `--quiet` leaves out the
+summary line and the hints. Through a pipe, into a file and from a script there is no colour and
+no summary line, and a conversion that succeeds prints nothing.
 
 ## Exit codes
 

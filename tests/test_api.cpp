@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Core tests of src/api, the C++ API of include/rayopdf/rayopdf.h (codes 1950-1999), and the
-// --annotations (2626) and --hidden-text (3090) flags.
+// Core tests of src/api, the C++ API of include/rayopdf/rayopdf.h (codes 1950-1999), the
+// --annotations (2626) and --hidden-text (3090) flags, and the values of the flags for the
+// command line's hints (3120-3121).
 #include "check.h"
 #include "pdf_builder.h"
 #include "test_files.h"
@@ -174,6 +175,27 @@ void TestHiddenTextFlag() {
                   3090);
 }
 
+void TestFlagValues() {
+    // Every value FlagValues gives is taken, and the error of a bad value names each of them.
+    for (const char* flag : {"--images", "--annotations", "--ocr", "--math", "--format", "--chunk-by", "--json-detail",
+                             "--furniture", "--tables", "--quotes", "--small-caps", "--figure-text", "--figures",
+                             "--internal-links", "--hidden-text"}) {
+        Api::DocumentOptions options;
+        std::string error;
+        const std::vector<std::string_view> values = Api::FlagValues(flag);
+        const Api::FlagStatus bad = Api::ParseDocumentFlag(std::string(flag) + "=", options, error);
+        bool named = bad == Api::FlagStatus::Invalid && !values.empty();
+        for (const std::string_view value : values) {
+            std::string ignored;
+            named = named && error.find(value) != std::string::npos &&
+                    Api::ParseDocumentFlag(std::string(flag) + "=" + std::string(value), options, ignored) ==
+                        Api::FlagStatus::Taken;
+        }
+        RAYOPDF_CHECK(named, 3120);
+    }
+    RAYOPDF_CHECK(Api::FlagValues("--pages").empty() && Api::FlagValues("--chunk-chars").empty(), 3121);
+}
+
 } // namespace
 
 int main() {
@@ -185,5 +207,6 @@ int main() {
     TestNumericLocale();
     TestAnnotationsFlag();
     TestHiddenTextFlag();
+    TestFlagValues();
     return 0;
 }

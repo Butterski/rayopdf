@@ -488,7 +488,7 @@ Source: [algorithms §6.10](../research/algorithms.md#610-tagged-pdf-as-the-prim
 ```
 rayopdf --convert IN.pdf OUT.md [--images=DIR|none] [--password=PW] [--pages=A-B]
         [--no-exact] [--annotations=all|links|none] [--no-structure] [--math=unicode|latex]
-        [--ocr=auto|off|force] [--ocr-addon=PATH] [--report] [--workers=N]
+        [--ocr=auto|off|force] [--ocr-addon=PATH] [--report] [--workers=N] [--quiet]
         [--format=markdown|json|chunks|inspect|text|html] [--chunk-chars=N] [--chunk-overlap=N]
         [--chunk-by=size|page] [--json-detail=blocks|lines|words]
         [--page-markers] [--front-matter] [--figures=none|png] [--internal-links=drop|keep]
@@ -497,7 +497,7 @@ rayopdf --convert IN.pdf OUT.md [--images=DIR|none] [--password=PW] [--pages=A-B
 rayopdf --batch IN-FOLDER OUT-FOLDER [options] [--recursive] [--skip-unchanged] [--report[=FILE]]
         [--workers=N]
 rayopdf --serve --json [options] [--workers=N]
-rayopdf --inspect IN.pdf [--password=PW]
+rayopdf --inspect IN.pdf [--password=PW] [--quiet]
 rayopdf --version | --help
 rayopdf --bench IN.pdf TMPDIR N [options]       (developer option, performance.md)
 rayopdf --features edge-rows IN.pdf OUT.jsonl [options]   (developer option, eval/train/)
@@ -511,6 +511,21 @@ read is exit code 3, not the end of the input), for `--convert` and `--inspect`;
 `standard input`, the record's `input` is `-`. `--bench -` is a usage error (it reads its input
 once a run); `--batch` and a serve request's `input` read files only, as serve's requests come
 on standard input.
+
+Terminal output (2026-12-14 for 1.4, `src/common/terminal.h`): when standard error is a terminal,
+a `--convert` with an output file that succeeded ends with one summary line on standard error
+(input, output, pages, time, then images, pages without text and hidden characters when there
+are any), and `--batch` with one for the folder. Errors of `--convert`, `--inspect` and the
+arguments are followed by a line `rayopdf: hint: TEXT`, chosen by the command line from the exit
+code and the message, so the record's error, the C ABI's and the Python and JavaScript packages'
+stay as they were; a mistyped option or value gets the nearest one by edit distance (at most 2,
+and at most a third of the word). `--batch` and `--serve` print no hints, as their standard error
+serves many documents. Colour only on a terminal, with `NO_COLOR` unset and `TERM` not `dumb`;
+the check mark and arrows only in a UTF-8 locale (a UTF-8 console code page on Windows).
+`--quiet` leaves out the summary and the hints and is read by the command line only: a serve
+request's `args` and the C ABI refuse it. The help is grouped by task with examples; without
+arguments the synopsis goes to standard error with exit code 2; an unknown flag is an
+`unknown option`. Pipes, files and scripts see no summary line and no colour.
 
 `--features` converts IN.pdf on one page thread and writes, one JSON object a line, the feature
 vectors of the decisions small models may learn (`src/layout/features.h`): every edge row the

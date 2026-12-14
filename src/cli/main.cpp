@@ -1,23 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // The rayopdf command line (roadmap D7).
 //
-//   rayopdf --convert IN.pdf OUT.md [--images=DIR|none] [--password=PW] [--pages=A-B]
-//                                   [--no-exact] [--annotations=all|links|none] [--no-structure] [--ocr=auto|off|force]
-//                                   [--hidden-text=drop|keep] [--ocr-addon=PATH] [--report] [--math=unicode|latex] [--workers=N]
-//                                   [--format=markdown|json|chunks|inspect|text|html] [--chunk-chars=N]
-//                                   [--chunk-overlap=N] [--chunk-by=size|page] [--json-detail=blocks|lines|words]
-//                                   [--page-markers] [--front-matter] [--furniture=drop|keep] [--plain]
-//                                   [--tables=auto|html|pipe|pipe-latex]
-//                                   [--quotes=keep|ascii] [--small-caps=lower|keep] [--figure-text=keep|drop]
-//                                   [--figures=none|png]
-//                                   [--internal-links=drop|keep]
-//   rayopdf --batch IN-FOLDER OUT-FOLDER [--recursive] [--skip-unchanged] [--report[=FILE]]
-//                                        [--workers=N] [--images=none] [--password=PW] ...
-//   rayopdf --serve --json [--workers=N] [--images=none] [--password=PW] ...
-//   rayopdf --inspect IN.pdf [--password=PW]
-//   rayopdf --bench IN.pdf TMPDIR N [--images=none] [--no-structure] [--workers=N] ...   (developer option)
-//   rayopdf --features edge-rows IN.pdf OUT.jsonl [options]                    (developer option)
+//   rayopdf --convert IN.pdf OUT.md [options]      one document ("-" for standard input or output)
+//   rayopdf --batch IN-FOLDER OUT-FOLDER [options] every *.pdf of a folder
+//   rayopdf --serve --json [options]               answer JSON requests, one a line
+//   rayopdf --inspect IN.pdf [--password=PW]       the document's structure as JSON
 //   rayopdf --version | --help
+//   rayopdf --bench IN.pdf TMPDIR N [options]      time N more conversions in one process (developer)
+//   rayopdf --features edge-rows IN.pdf OUT.jsonl  write the edge-row model's features (developer)
+//
+// The options are those of the help (PrintHelp). On a terminal (common/terminal.h) the help has
+// colour, a --convert or --batch that ran ends with one summary line on standard error, and the
+// error of --convert, --inspect or a usage error is followed by a hint; --quiet leaves out the
+// summary and the hints. Through a pipe, into a file or from a script nothing of that is written.
 //
 // IN.pdf "-" reads the PDF from standard input, to its end (--convert and --inspect; not --bench,
 // which reads its input once a run). OUT.md "-" writes the Markdown to standard output. Images go
@@ -36,6 +31,7 @@
 #include "common/batch.h"
 #include "common/file.h"
 #include "common/serve.h"
+#include "common/terminal.h"
 #include "common/thread.h"
 #include "layout/convert.h"
 #include "layout/ocr_client.h"
@@ -95,131 +91,233 @@ constexpr bool kWindows = true;
 constexpr bool kWindows = false;
 #endif
 
-void PrintUsage(std::FILE* out) {
-    std::fputs(
-        "rayopdf " RAYOPDF_VERSION " - PDF to Markdown\n"
-        "\n"
-        "Usage:\n"
-        "  rayopdf --convert IN.pdf OUT.md [options]   convert (IN.pdf \"-\" is standard input,\n"
-        "                                               OUT.md \"-\" standard output)\n"
-        "  rayopdf --batch IN-FOLDER OUT-FOLDER [options] [batch options]\n"
-        "                                               convert every *.pdf of a folder to OUT-FOLDER\n"
-        "  rayopdf --serve --json [options] [--workers=N]\n"
-        "                                               answer JSON requests, one a line (protocol 1)\n"
-        "  rayopdf --inspect IN.pdf [--password=PW]     print the document's structure as JSON\n"
-        "                                               (IN.pdf \"-\" is standard input)\n"
-        "  rayopdf --version | --help\n"
-        "\n"
-        "Developer option (performance measurements, docs/development/performance.md):\n"
-        "  rayopdf --bench IN.pdf TMPDIR N [options]    convert IN.pdf once, then N times more in\n"
-        "                                               this process into TMPDIR/out.md (images in\n"
-        "                                               TMPDIR/out-images/); prints the fastest and\n"
-        "                                               median milliseconds of the N timed runs\n"
-        "  rayopdf --features edge-rows IN.pdf OUT.jsonl [options]\n"
-        "                                               write the features of the edge rows the\n"
-        "                                               rules examine, one JSON object a line\n"
-        "                                               (eval/train/)\n"
-        "\n"
-        "Options:\n"
-        "  --password=PW      user or owner password of an encrypted PDF\n"
-        "  --pages=A-B        convert pages A to B (1-based; \"A\", \"A-\", \"-B\" also work)\n"
-        "  --images=DIR|none  where image files go (default: OUT-images/ beside OUT.md;\n"
-        "                     none for standard output; only none in the batch modes)\n"
-        "  --no-exact         convert the pages even when the PDF carries its RayoMD source\n"
-        "                     (by default a verified rayomd-source/1 payload is written as it is)\n"
-        "  --annotations=MODE all (default): link annotations become Markdown links, and the\n"
-        "                     text of form fields (check boxes as task items) and FreeText\n"
-        "                     annotations is read as the page's; links: links only;\n"
-        "                     none: no annotation read (also --no-annotations)\n"
-        "  --hidden-text=MODE drop (default): leave out text a reader cannot see (in the\n"
-        "                     colour of what is under it, covered by opaque paint, or in\n"
-        "                     an optional content layer that is off); keep: read it\n"
-        "  --no-structure     ignore the structure tree of a tagged PDF (layout analysis only)\n"
-        "  --math=MODE        unicode (default): formulas as Unicode text, scripts as Unicode\n"
-        "                     superscripts and subscripts or else <sup>/<sub>;\n"
-        "                     latex: formulas rebuilt as LaTeX, $...$ inline and $$...$$ displayed\n"
-        "  --format=FORMAT    markdown (default); json: one JSON object with the document's\n"
-        "                     metadata and its blocks (type, page, boxes, Markdown; schema 1);\n"
-        "                     chunks: JSON Lines, one chunk for retrieval a line (heading path,\n"
-        "                     pages, boxes, blocks, Markdown); inspect: an HTML page drawing\n"
-        "                     each page's lines, blocks in reading order, cells and images;\n"
-        "                     text: plain text without markup, pages separated by form feeds;\n"
-        "                     html: a self-contained HTML5 reading page\n"
-        "  --chunk-chars=N    chunks: at most N bytes of Markdown a chunk (256 to 1000000,\n"
-        "                     default 4000; a longer block is split)\n"
-        "  --chunk-overlap=N  chunks: each chunk begins with up to N bytes of the one before,\n"
-        "                     from a word start (0 to 500000, at most half of --chunk-chars;\n"
-        "                     default 0), and \"overlap\" gives how many\n"
-        "  --chunk-by=WHAT    chunks: size (default); page: a chunk also ends at every page\n"
-        "  --json-detail=WHAT json: blocks (default); lines: each block's lines too (page, box,\n"
-        "                     text); words: the lines with their words (box, text)\n"
-        "  --page-markers     <!-- page N --> before the Markdown of each page\n"
-        "  --front-matter     YAML front matter from the document's information (title, author,\n"
-        "                     dates, pages) before the Markdown\n"
-        "  --furniture=MODE   drop (default): leave out running headers, footers and page numbers;\n"
-        "                     keep: write them as text, heads before a page's text, feet after it\n"
-        "  --plain            no inline markup: no emphasis, code spans or links (their text\n"
-        "                     stays), no <sup>/<sub> tags, footnote marks as numbers ([^1] is 1)\n"
-        "  --tables=MODE      auto (default): pipe tables unless a span needs HTML; html: every\n"
-        "                     table as HTML, a row a line, cells' text set off by spaces; pipe:\n"
-        "                     every table as a pipe table, spans flattened; pipe-latex: as pipe,\n"
-        "                     the cells' % # & outside math written \\% \\# \\& for a LaTeX reader\n"
-        "                     (READoc's convention)\n"
-        "  --quotes=MODE      keep (default): quotation marks as printed; ascii: typographic ones\n"
-        "                     (curly, low) as ' and \"\n"
-        "  --small-caps=MODE  lower (default): a heading set in small capitals in the source's\n"
-        "                     case (\"V. Conclusion\"); keep: as printed, in capitals\n"
-        "  --figure-text=MODE keep (default): a figure's own text (tick labels, legends, the\n"
-        "                     labels of a diagram) as paragraphs; drop: left out, captions and\n"
-        "                     sentences beside a figure kept\n"
-        "  --figures=MODE     none (default): a vector figure's drawing is not written; png:\n"
-        "                     each captioned vector figure (a plot, a diagram) as a PNG image\n"
-        "                     beside the other images (not with --images=none)\n"
-        "  --internal-links=MODE drop (default): links to places in the document as their text;\n"
-        "                     keep: as links to anchors <a id=\"pN-K\"></a> at their targets\n"
-        "  --ocr=MODE         auto (default): OCR pages and images whose text the file lacks, when\n"
-        "                     the rayopdf-ocr add-on is installed; off: never; force: every page\n"
-        "                     image and large image, replacing an existing invisible text layer\n"
-        "  --ocr-addon=PATH   the OCR add-on to run (default: $RAYOPDF_OCR, then rayopdf-ocr\n"
-        "                     beside rayopdf, then on PATH)\n"
-        "  --report           print one JSON record of the document (its counters)\n"
-        "  --workers=N        1 to 64; never changes the output. --convert: pages of a document\n"
-        "                     read at once (default: one a CPU, at most 4); --bench: the same\n"
-        "                     (default 1); --batch and --serve: documents converted at once\n"
-        "                     (default: --batch one a CPU, at most 6; --serve 1)\n"
-        "\n"
-        "Batch options:\n"
-        "  --recursive        subfolders too (not hidden ones), mirrored under OUT-FOLDER\n"
-        "  --skip-unchanged   keep Markdown files at least as new as their PDF\n"
-        "  --report[=FILE]    one JSON record a document, in input order (standard output\n"
-        "                     without FILE)\n"
-        "\n"
-        "--serve --json reads requests {\"id\":\"1\",\"input\":\"a.pdf\",\"output\":\"a.md\",\"args\":[...]}\n"
-        "(\"output\" left out or \"-\": the answer carries the Markdown, or with --format=json the JSON as\n"
-        "\"json\", with --format=chunks the chunks as the array \"chunks\", with --format=inspect the\n"
-        "HTML as \"html\", with --format=text the text as \"text\", with --format=html the HTML as\n"
-        "\"html\") and answers each with its record, in request order, after a first line\n"
-        "{\"rayopdf\":\"VERSION\",\"protocol\":1}; quit ends it. --batch writes NAME.json with\n"
-        "--format=json, NAME.jsonl with --format=chunks, NAME.html with --format=inspect or html,\n"
-        "NAME.txt with --format=text.\n"
-        "\n"
-        "Exit codes: 0 converted, 2 usage, 3 unreadable input, 10 corrupt beyond repair,\n"
-        "11 password required, 12 unwritable output, 13 unsupported encryption.\n",
-        out);
+bool StartsWith(std::string_view text, std::string_view prefix) {
+    return text.substr(0, prefix.size()) == prefix;
 }
 
-int Usage(const char* message, std::string_view detail = {}) {
-    std::fprintf(stderr, "rayopdf: %s%.*s\n", message, static_cast<int>(detail.size()), detail.data());
-    std::fputs("Try 'rayopdf --help'.\n", stderr);
-    return kExitUsage;
+bool EndsWith(std::string_view text, std::string_view suffix) {
+    return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
+}
+
+// The help, in three parts: the title, the synopsis (also printed without arguments) and the rest.
+constexpr char kHelpTitle[] = "rayopdf " RAYOPDF_VERSION ": PDF to Markdown, JSON, chunks, HTML and text\n\n";
+constexpr char kSynopsis[] = R"(Usage:
+  rayopdf --convert IN.pdf OUT.md [options]      one document ("-" for standard
+                                                 input or output)
+  rayopdf --batch IN-FOLDER OUT-FOLDER [options] every *.pdf of a folder
+  rayopdf --serve --json [options]               answer JSON requests, one a line
+  rayopdf --inspect IN.pdf [--password=PW]       the document's structure as JSON
+  rayopdf --version | --help
+)";
+constexpr char kHelpBody[] = R"(
+Examples:
+  rayopdf --convert paper.pdf paper.md
+  rayopdf --convert paper.pdf - --images=none | less
+  rayopdf --convert paper.pdf paper.html --format=html
+  rayopdf --convert paper.pdf paper.json --format=json --json-detail=words
+  rayopdf --batch pdfs/ markdown/ --recursive --report=records.jsonl
+
+Output:
+  --format=FORMAT     markdown (default), json, chunks, html, text, or inspect
+                      (a page-by-page view of the layout as HTML)
+  --images=DIR|none   where image files go (default: OUT-images/ beside OUT.md,
+                      none for standard output; --batch and --serve take only
+                      none)
+  --figures=MODE      none (default), or png: each captioned vector figure as
+                      a PNG image beside the other images (not with
+                      --images=none)
+  --json-detail=WHAT  json: blocks (default); lines: each block's lines too
+                      (page, box, text); words: the lines with their words
+  --chunk-chars=N     chunks: at most N bytes each (256 to 1000000, default
+                      4000)
+  --chunk-overlap=N   chunks: begin with up to N bytes of the one before
+                      (default 0, at most half of --chunk-chars)
+  --chunk-by=WHAT     chunks: size (default), or page to end one at each page
+  --page-markers      write <!-- page N --> before each page's Markdown
+  --front-matter      start with YAML front matter: title, author, dates, pages
+
+Markdown style:
+  --math=MODE         unicode (default), or latex ($...$ and $$...$$)
+  --tables=MODE       auto (default: pipe tables, HTML where a cell spans),
+                      html, pipe, or pipe-latex (pipe with % # & escaped)
+  --plain             no emphasis, code spans or links; their text stays
+  --furniture=MODE    drop (default) running headers, footers and page
+                      numbers, or keep them
+  --quotes=MODE       keep (default), or ascii for straight quotes
+  --small-caps=MODE   lower (default), or keep capitals in small-caps headings
+  --figure-text=MODE  keep (default), or drop the labels inside a figure
+  --internal-links=MODE
+                      drop (default), or keep links to places in the document
+
+Reading the PDF:
+  --pages=A-B         convert pages A to B ("A", "A-" and "-B" work too)
+  --password=PW       the user or owner password of an encrypted PDF
+  --hidden-text=MODE  drop (default) text a reader cannot see: the colour of
+                      what is under it, covered, or in a hidden layer; keep it
+  --annotations=MODE  all (default), links, or none (also --no-annotations)
+  --hidden-text=MODE  drop (default): leave out text a reader cannot see (in
+                      the colour of what is under it, covered by opaque
+                      paint, or in a layer that is off); keep: read it
+  --no-structure      ignore the structure tree of a tagged PDF
+  --no-exact          convert the pages even when the PDF carries its RayoMD
+                      source
+
+Scanned pages (with the rayopdf-ocr add-on):
+  --ocr=MODE          auto (default), off, or force (also replace an existing
+                      invisible text layer)
+  --ocr-addon=PATH    the add-on to run (default: $RAYOPDF_OCR, then beside
+                      rayopdf, then on PATH)
+
+Batch:
+  --recursive         include subfolders, except hidden ones
+  --skip-unchanged    keep outputs at least as new as their PDF
+
+Running:
+  --workers=N         1 to 64 threads; never changes the output (default: one
+                      a CPU, at most 4 pages at once for --convert and 6
+                      documents for --batch; 1 for --serve and --bench)
+  --report[=FILE]     one JSON record a document (FILE only with --batch)
+  --quiet             no summary line on a terminal and no hints after errors
+  -h, --help          this help
+  -V, --version       the version
+
+For developers:
+  --bench IN.pdf TMPDIR N [options]      time N more conversions in one process
+  --features edge-rows IN.pdf OUT.jsonl  write the edge-row model's features
+
+The --serve protocol and the --batch file names:
+  https://github.com/Butterski/rayopdf/blob/v)" RAYOPDF_VERSION R"(/docs/guide/cli.md
+Exit codes: 0 converted, 2 usage, 3 unreadable input, 10 corrupt beyond
+repair, 11 password required, 12 unwritable output, 13 unsupported encryption.
+)";
+
+// Help text with colour: titles (a line at the margin that ends with ':') bold cyan, and option
+// names (an indented line's first word that starts with '-', up to two spaces) bold.
+std::string Styled(std::string_view text, const Terminal::TermStyle& style) {
+    if (!style.colour) return std::string(text);
+    std::string out;
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = std::min(text.find('\n', at), text.size());
+        const std::string_view line = text.substr(at, end - at);
+        if (!line.empty() && line[0] != ' ' && line.back() == ':') {
+            out += Terminal::Paint(style, "1;36", line);
+        } else if (StartsWith(line, "  -")) {
+            const size_t name = std::min(line.find("  ", 2), line.size());
+            out += "  ";
+            out += Terminal::Paint(style, "1", line.substr(2, name - 2));
+            out += line.substr(name);
+        } else {
+            out += line;
+        }
+        if (end < text.size()) out += '\n';
+        at = end + 1;
+    }
+    return out;
+}
+
+void PrintHelp() {
+    std::string help = kHelpTitle;
+    help += kSynopsis;
+    help += kHelpBody;
+    std::fputs(Styled(help, Terminal::StyleFor(1)).c_str(), stdout);
+}
+
+// The options the help names ("--format", "--no-annotations", ...), for a mistyped one's hint.
+std::vector<std::string_view> HelpOptionNames() {
+    std::vector<std::string_view> names;
+    for (const std::string_view text : {std::string_view(kSynopsis), std::string_view(kHelpBody)}) {
+        for (size_t at = text.find("--"); at != std::string_view::npos; at = text.find("--", at + 2)) {
+            if (at > 0 && (text[at - 1] == '-' || (text[at - 1] >= 'a' && text[at - 1] <= 'z'))) continue;
+            size_t end = at + 2;
+            while (end < text.size() && ((text[end] >= 'a' && text[end] <= 'z') || text[end] == '-')) ++end;
+            const std::string_view name = text.substr(at, end - at);
+            if (name.size() > 2 && std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+        }
+    }
+    return names;
+}
+
+const Terminal::TermStyle& ErrorStyle() {
+    static const Terminal::TermStyle style = Terminal::StyleFor(2);
+    return style;
 }
 
 void PrintError(const std::string& message) {
-    File::WriteStandardError("rayopdf: " + message + "\n");
+    File::WriteStandardError(Terminal::Paint(ErrorStyle(), "1;31", "rayopdf:") + " " + message + "\n");
 }
 
-bool StartsWith(std::string_view text, std::string_view prefix) {
-    return text.substr(0, prefix.size()) == prefix;
+// "rayopdf: hint: TEXT" after an error; nothing for an empty hint.
+void PrintHint(std::string_view hint) {
+    if (hint.empty()) return;
+    File::WriteStandardError("rayopdf: " + Terminal::Paint(ErrorStyle(), "36", "hint:") + " " + std::string(hint) +
+                             "\n");
+}
+
+// A usage error: its message, then `hint` when there is one, then where the options are.
+int Usage(std::string_view message, std::string_view detail = {}, std::string_view hint = {}) {
+    PrintError(std::string(message) + std::string(detail));
+    PrintHint(hint);
+    File::WriteStandardError("Try 'rayopdf --help'.\n");
+    return kExitUsage;
+}
+
+// No arguments: the synopsis and where the options are.
+int PrintSynopsis() {
+    File::WriteStandardError(Styled(kSynopsis, ErrorStyle()) + "\nTry 'rayopdf --help' for every option.\n");
+    return kExitUsage;
+}
+
+// The hint after the error of a document that did not convert (`code` and `error` as its record's;
+// the messages are those of Api::ReadInput and Api::OpenDocument), "" when there is none.
+std::string_view HintFor(int code, std::string_view error, bool passwordGiven) {
+    switch (static_cast<Api::Status>(code)) {
+        case Api::Status::Unreadable:
+            if (StartsWith(error, "cannot open ")) {
+                return "check the path; a relative path starts from the current folder";
+            }
+            if (EndsWith(error, " is not a regular file")) {
+                return "give a file, not a folder; \"-\" reads standard input";
+            }
+            if (EndsWith(error, " is too large")) return "RayoPDF reads files of up to 4 GiB";
+            if (StartsWith(error, "cannot read ")) return "check that you can read the file";
+            return {};
+        case Api::Status::Corrupt:
+            if (EndsWith(error, " is not a PDF file")) {
+                return "the file does not start like a PDF; it may be HTML or an image saved as .pdf";
+            }
+            if (EndsWith(error, " is corrupt beyond repair")) {
+                return "the file is damaged past repair; a viewer that rebuilds files may still open it";
+            }
+            if (EndsWith(error, " exceeds a document limit")) {
+                return "the file goes past one of RayoPDF's safety limits, as damaged and hostile files do";
+            }
+            return {};
+        // Without --password the message already names it.
+        case Api::Status::PasswordRequired: return passwordGiven ? "the password given does not open the file" : "";
+        case Api::Status::Unwritable: return "check that the folder exists and that you can write to it";
+        case Api::Status::UnsupportedEncryption:
+            return "only the standard password encryption is supported; decrypt the file with another tool first";
+        default: return {};
+    }
+}
+
+// The hint of a usage error about `arg`: for an unknown option the nearest option of the help,
+// its value kept; for a flag's bad value (`badValue`) the nearest value the flag takes.
+std::string SuggestionHint(std::string_view arg, bool badValue) {
+    const size_t equals = arg.find('=');
+    const std::string_view name = arg.substr(0, equals);
+    std::string suggestion;
+    if (badValue) {
+        if (equals == std::string_view::npos) return {};
+        const std::string value = Terminal::Suggest(arg.substr(equals + 1), Api::FlagValues(name));
+        if (value.empty()) return {};
+        suggestion = std::string(name) + "=" + value;
+    } else {
+        suggestion = Terminal::Suggest(name, HelpOptionNames());
+        if (suggestion.empty()) return {};
+        if (equals != std::string_view::npos) suggestion += arg.substr(equals);
+    }
+    return "did you mean " + suggestion + "?";
 }
 
 // An option where an operand belongs ("-" alone is standard input or output).
@@ -352,12 +450,14 @@ int OpenSource(const std::string& input, std::string_view password, bool standar
     return static_cast<int>(Api::OpenDocument(input, source.file.Bytes(), password, source.document, error));
 }
 
-int Inspect(const std::string& input, std::string_view password) {
+// --inspect; `quiet`: no hint after an error.
+int Inspect(const std::string& input, std::string_view password, bool quiet) {
     Source source;
     std::string error;
     const int code = OpenSource(input, password, true, source, nullptr, error);
     if (code != kExitOk) {
         PrintError(error);
+        if (!quiet) PrintHint(HintFor(code, error, !password.empty()));
         return code;
     }
     const std::unique_ptr<Document>& document = source.document;
@@ -428,19 +528,20 @@ void SetOneShotAllocator() {
 
 // Converts `input` into `markdown` and writes it to `output` ("-": standard output; "": not
 // written, the caller takes `markdown`). `record` gets the outcome: code, error, pages, bytes and,
-// when `counters`, the counters (ms is the caller's). `source` holds the input and the document
-// until the caller drops it. `inputBuffer`: a buffer the caller keeps from document to document
-// for small inputs (the batch modes' workers), or null. `standardInput`: as OpenSource's.
+// when `counters`, the counters (ms is the caller's); `report` the conversion's counters (left as
+// they are when the input does not open). `source` holds the input and the document until the
+// caller drops it. `inputBuffer`: a buffer the caller keeps from document to document for small
+// inputs (the batch modes' workers), or null. `standardInput`: as OpenSource's.
 void ConvertSource(const std::string& input, const std::string& output, std::string_view password,
                    const Layout::ConvertOptions& options, std::string& markdown, Batch::Record& record,
-                   bool counters, Source& source, std::string* inputBuffer, bool standardInput) {
+                   bool counters, Source& source, std::string* inputBuffer, bool standardInput,
+                   Layout::ConvertReport& report) {
     const int code = OpenSource(input, password, standardInput, source, inputBuffer, record.error);
     if (code != kExitOk) {
         record.status = "error";
         record.code = code;
         return;
     }
-    Layout::ConvertReport report;
     Layout::Convert(*source.document, options, markdown, report);
     if (!output.empty() && !File::WriteAll(output, markdown)) {
         record.status = "error";
@@ -463,24 +564,39 @@ void ConvertDocument(const std::string& input, const std::string& output, std::s
                      const Layout::ConvertOptions& options, std::string& markdown, Batch::Record& record,
                      bool counters, std::string* inputBuffer = nullptr) {
     Source source;
-    ConvertSource(input, output, password, options, markdown, record, counters, source, inputBuffer, false);
+    Layout::ConvertReport report;
+    ConvertSource(input, output, password, options, markdown, record, counters, source, inputBuffer, false, report);
+}
+
+// Whether `output` is a file a person names, for the summary line: not standard output and not a
+// device below /dev/ (as ChooseImageTarget tells them).
+bool OutputIsFile(const std::string& output) {
+    return output != "-" && (kWindows || !StartsWith(output, "/dev/"));
 }
 
 // --convert: one conversion in a process of its own, which main ends with _Exit when this
 // returns. The input's mapping, the document and the Markdown are never taken apart: the kernel
 // takes the address space back whole at the end, so the unmapping of the input and every free
-// would be work for nothing.
+// would be work for nothing. With standard error a terminal and an output file, a conversion that
+// succeeded ends with the summary line, unless `quiet`; an error is followed by its hint.
 int ConvertFile(const std::string& input, const std::string& output, const DocumentOptions& document,
-                const Layout::ConvertOptions& options, bool report) {
-    const Clock::time_point start = report ? Clock::now() : Clock::time_point();
+                const Layout::ConvertOptions& options, bool report, bool quiet) {
+    const bool summary = !quiet && OutputIsFile(output) && Terminal::IsTerminal(2);
+    const Clock::time_point start = report || summary ? Clock::now() : Clock::time_point();
     std::string& markdown = *new std::string();
     Batch::Record record;
-    ConvertSource(input, output, document.password, options, markdown, record, report, *new Source(), nullptr, true);
-    if (record.code != kExitOk) PrintError(record.error);
+    Layout::ConvertReport counts;
+    ConvertSource(input, output, document.password, options, markdown, record, report, *new Source(), nullptr, true,
+                  counts);
+    if (record.code != kExitOk) {
+        PrintError(record.error);
+        if (!quiet) PrintHint(HintFor(record.code, record.error, !document.password.empty()));
+    }
+    const double milliseconds = report || summary ? MillisecondsSince(start) : 0;
     if (report) {
         record.input = input;
         record.output = output;
-        record.milliseconds = MillisecondsSince(start);
+        record.milliseconds = milliseconds;
         std::string line;
         Batch::AppendRecord(line, record);
         if (output == "-" || output == "/dev/stdout") {
@@ -488,6 +604,18 @@ int ConvertFile(const std::string& input, const std::string& output, const Docum
         } else {
             File::WriteStandardOutput(line);
         }
+    }
+    if (summary && record.code == kExitOk) {
+        Terminal::SummaryData data;
+        data.input = input == "-" ? std::string_view("standard input") : std::string_view(input);
+        data.output = output;
+        data.pages = static_cast<uint64_t>(counts.pages);
+        data.images = static_cast<uint64_t>(counts.images);
+        data.pagesWithoutText = static_cast<uint64_t>(counts.pagesWithoutText);
+        data.hiddenText = counts.hiddenBackground + counts.hiddenCovered + counts.hiddenLayer;
+        data.ocrMissing = counts.ocrAddonMissing;
+        data.milliseconds = milliseconds;
+        File::WriteStandardError(Terminal::FormatSummary(data, Terminal::StyleFor(2)));
     }
     return record.code;
 }
@@ -599,6 +727,7 @@ struct BatchOptions {
     std::string reportPath = "-";
     unsigned workers = 0;  // 0: automatic
     bool workersGiven = false;
+    bool quiet = false;  // no summary line on a terminal
 };
 
 std::string Join(const std::string& folder, std::string_view name) {
@@ -710,6 +839,9 @@ void SetBatchAllocator() {
 
 int RunBatch(const std::string& inputFolder, const std::string& outputFolder, const DocumentOptions& document,
              const BatchOptions& batch) {
+    // The summary line, after the documents: on a terminal only.
+    const bool summary = !batch.quiet && Terminal::IsTerminal(2);
+    const Clock::time_point start = summary ? Clock::now() : Clock::time_point();
     File::FileInfo info;
     if (!File::StatusOf(inputFolder, info) || info.type != File::FileType::Directory) {
         PrintError("the input folder is not a readable directory: " + inputFolder);
@@ -798,8 +930,15 @@ int RunBatch(const std::string& inputFolder, const std::string& outputFolder, co
     if (failures != 0) {
         PrintError("the batch failed for " + std::to_string(failures) + " of " + std::to_string(jobs.size()) +
                    " file(s)");
-        return last;
     }
+    if (summary) {
+        uint64_t pages = 0;
+        for (const BatchJob& job : jobs) pages += job.record.pages;
+        const double milliseconds = MillisecondsSince(start);
+        File::WriteStandardError(
+            Terminal::FormatBatchSummary(jobs.size(), outputFolder, pages, milliseconds, failures, Terminal::StyleFor(2)));
+    }
+    if (failures != 0) return last;
     return !reported ? kExitUnwritable : unreadable.empty() ? kExitOk : kExitUnreadable;
 }
 
@@ -993,10 +1132,9 @@ int RunServe(const DocumentOptions& session, unsigned workers) {
 
 int main(int argc, char** argv) {
     const std::vector<std::string> args = File::Arguments(argc, argv);
-    if (args.size() < 2) {
-        PrintUsage(stderr);
-        return kExitUsage;
-    }
+    if (args.size() < 2) return PrintSynopsis();
+    // --quiet is read first, so that it also leaves out the hint of a usage error before it.
+    const bool quiet = std::find(args.begin() + 1, args.end(), "--quiet") != args.end();
     enum class Mode { None, Convert, Inspect, Batch, Serve, Bench, Features } mode = Mode::None;
     std::string featureKind;
     std::string input;
@@ -1004,6 +1142,7 @@ int main(int argc, char** argv) {
     DocumentOptions document;
     std::string benchCount;
     BatchOptions batch;
+    batch.quiet = quiet;
     bool report = false;
     bool documentFlags = false;  // a flag of the conversion other than --password=
     bool json = false;
@@ -1013,7 +1152,7 @@ int main(int argc, char** argv) {
         const std::string_view arg = args[i];
         std::string error;
         if (arg == "--help" || arg == "-h") {
-            PrintUsage(stdout);
+            PrintHelp();
             return kExitOk;
         }
         if (arg == "--version" || arg == "-V") {
@@ -1067,6 +1206,8 @@ int main(int argc, char** argv) {
             benchCount = args[++i];
         } else if (arg == "--report") {
             report = true;
+        } else if (arg == "--quiet") {
+            // Read before the loop.
         } else if (StartsWith(arg, "--report=")) {
             report = true;
             batch.reportPath = std::string(arg.substr(9));
@@ -1085,8 +1226,9 @@ int main(int argc, char** argv) {
         } else {
             switch (ParseDocumentFlag(arg, document, error)) {
                 case FlagStatus::Taken: documentFlags |= !StartsWith(arg, "--password="); break;
-                case FlagStatus::Invalid: return Usage(error.c_str());
-                case FlagStatus::Unknown: return Usage("unknown argument: ", arg);
+                case FlagStatus::Invalid: return Usage(error, {}, quiet ? std::string() : SuggestionHint(arg, true));
+                case FlagStatus::Unknown:
+                    return Usage("unknown option: ", arg, quiet ? std::string() : SuggestionHint(arg, false));
             }
         }
     }
@@ -1095,7 +1237,7 @@ int main(int argc, char** argv) {
         return Usage("--recursive, --skip-unchanged and --report=FILE apply to --batch");
     }
     if (mode == Mode::Inspect && (documentFlags || batch.workersGiven || report)) {
-        return Usage("--inspect takes --password only");
+        return Usage("--inspect takes --password and --quiet only");
     }
     // --convert: the pages of a document at once; --bench too when asked (layout/convert.h).
     if (mode == Mode::Convert) document.convert.pageWorkers = batch.workersGiven ? batch.workers : 0;
@@ -1104,14 +1246,14 @@ int main(int argc, char** argv) {
         return Usage("--images=DIR applies to one document: --batch and --serve take --images=none");
     }
     switch (mode) {
-        case Mode::Inspect: return Inspect(input, document.password);
+        case Mode::Inspect: return Inspect(input, document.password, quiet);
         case Mode::Convert: {
             SetOneShotAllocator();
             Inflate::UseHugePages(true);
             Layout::ConvertOptions options = document.convert;
             options.oneShot = true;
             ChooseImageTarget(output, document, options);
-            const int code = ConvertFile(input, output, document, options, report);
+            const int code = ConvertFile(input, output, document, options, report, quiet);
             // No exit handlers, static destructors or frees after the output is written (ConvertFile).
             std::fflush(nullptr);
             std::_Exit(code);
