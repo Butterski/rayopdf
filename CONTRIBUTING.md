@@ -164,8 +164,8 @@ wheels `rayopdf-$V-py3-none-manylinux_2_28_x86_64.whl`, `…-manylinux_2_28_aarc
 (`tools/build_wheel.py`: the package with `librayopdf.so`, `librayopdf.dylib` or `rayopdf.dll`)
 and the npm package `rayopdf-$V.tgz` (the WebAssembly module). After the release is published,
 the five wheels go to PyPI by hand (`twine upload`; their description is
-`tools/package.py`'s README excerpt, whose links and images point at the tag); the npm package
-stays on the release only. The Release workflow's `container` job builds the image of
+`tools/package.py`'s README excerpt, whose links and images point at the tag), and the user
+publishes the npm package with 2FA: `npm publish ./rayopdf-$V.tgz --access public`. The Release workflow's `container` job builds the image of
 `packaging/container/Dockerfile` from the Linux archive, checks that it prints its version and
 converts a one-page PDF, and pushes it as `ghcr.io/butterski/rayopdf:$V` and `:latest`.
 
@@ -193,6 +193,14 @@ gh release upload v$V build/dist/rayopdf-ocr-* build/dist/SHA256SUMS --clobber
 `SHA256SUMS` then lists all twenty packages, the sixteen core ones with the bytes the workflow built.
 Publish the draft (`gh release edit v$V --draft=false`) once CI has passed on the tag and the
 version has its record under `docs/benchmarks/`.
+
+The Homebrew tap `Butterski/homebrew-tap` takes each published release. `tools/homebrew.py`
+writes its formula from the release's `SHA256SUMS`; commit it to the tap and push:
+
+```sh
+gh release download v$V --dir build/dist --pattern SHA256SUMS --clobber
+python3 tools/homebrew.py --sums build/dist/SHA256SUMS > ../homebrew-tap/Formula/rayopdf.rb
+```
 
 ## Licence
 
