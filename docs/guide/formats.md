@@ -298,15 +298,23 @@ or KaTeX; `--plain` leaves out the inline tags.
 rayopdf --convert paper.pdf paper.html --format=inspect --images=none
 ```
 
-One HTML file (a style block, no script) that shows what the layout analysis decided. Each page
-is drawn as SVG in PDF points:
+One HTML file (a style block, no script, light and dark colours) that shows what the layout
+analysis decided. Each page is drawn as SVG in PDF points:
 
 - every line's text where it stands on the page; running headers, footers and page numbers that
   were left out are drawn grey and struck through;
 - every block's boxes, coloured by type and numbered in reading order (hover over one to see its
   type and the start of its Markdown);
-- a line through the blocks in output order;
+- a line with arrows through the blocks in output order;
 - table cells and images.
+
+Beside each page a pane lists the Markdown of the page's blocks. Click a box to jump to its entry
+in the pane, and the entry's number to jump back to the box. A pane shows at most 600 bytes of a
+block, and the panes of one document at most 4 MiB; a note says where they stop.
+
+The header counts the blocks of each type. Click a label in it to hide or show that type, the
+page text, the order line, the table cells, the removed lines or the panes. A rail on the left
+has a small picture of every page and links to it.
 
 At most 20,000 lines are drawn a page; a note says how many more there were.
 

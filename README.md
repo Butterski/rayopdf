@@ -135,7 +135,7 @@ Options go after the paths, in any order. The most used:
 | `--password=PW` | Open an encrypted PDF. |
 | `--format=json` | One JSON object: the document's metadata and its blocks, each with its type, page, position and Markdown. `--json-detail=lines` or `words` adds each block's lines, or lines and words, with their positions and where they stand in the block's Markdown. |
 | `--format=chunks` | JSON Lines, one chunk for retrieval a line, each with its heading path and pages. `--chunk-chars=N` sets the size (default 4,000 bytes), `--chunk-overlap=N` repeats up to N bytes of the chunk before, `--chunk-by=page` also ends a chunk at every page. |
-| `--format=inspect` | One HTML file that draws each page's lines and blocks in reading order, to see what the layout analysis decided. |
+| `--format=inspect` | One HTML file that draws each page's lines and blocks in reading order beside their Markdown, to see what the layout analysis decided. |
 | `--format=text` | Plain text without markup; pages separated by form feeds. |
 | `--format=html` | The document as one self-contained HTML5 reading page with contents, figures and a style for light, dark and print, without script. |
 | `--math=latex` | Formulas as LaTeX (`$…$`, `$$…$$`) instead of Unicode text. |

@@ -14,6 +14,7 @@
 #include "common/file.h"
 #include "common/utf8.h"
 #include "layout/convert.h"
+#include "layout/inspect_writer.h"
 #include "layout/page.h"
 #include "layout/pipeline.h"
 #include "pdf/document.h"
@@ -881,6 +882,72 @@ void TestInspect() {
     RAYOPDF_CHECK(!Contains(heading, "<script") && !Contains(running, "<script") && !Contains(table, "<script") &&
                       heading.compare(0, 15, "<!DOCTYPE html>") == 0 && Contains(heading, "<style>"),
                   2033);
+
+    // The rail: one link and one thumbnail of the page's drawing a page; one page drawing a page.
+    RAYOPDF_CHECK(Count(running, "<a href=\"#page-") == 3 && Count(running, "<use href=\"#pg-") == 3 &&
+                      Contains(running, "<use href=\"#pg-2\"/>") && Contains(running, "<g id=\"pg-2\"") &&
+                      Count(running, "<svg class=\"page\"") == 3 && Count(heading, "<svg class=\"page\"") == 1,
+                  3170);
+    bool toggles = true;
+    for (const char* toggle : {"heading", "paragraph", "list_item", "code", "table", "image", "footnote", "comment",
+                               "text", "order", "cells", "removed", "md"})
+        toggles = toggles && Contains(heading, std::string("<input type=\"checkbox\" class=\"v\" id=\"v-") + toggle +
+                                                   "\" checked>") &&
+                  Contains(heading, std::string("<label for=\"v-") + toggle + "\"");
+    RAYOPDF_CHECK(toggles, 3171);
+    // Box and pane entry link each other.
+    RAYOPDF_CHECK(Contains(heading, "<a href=\"#b-1-1\"><rect class=\"t-heading\" id=\"r-1-1\"") &&
+                      Contains(heading, "<a href=\"#b-2-1\"><rect class=\"t-paragraph\" id=\"r-2-1\"") &&
+                      Contains(heading, "<div class=\"blk t-heading\" id=\"b-1-1\"><a class=\"num\" href=\"#r-1-1\">1</a>"
+                                        "<span>heading 1</span><pre># Annual Review</pre></div>") &&
+                      Contains(heading, "id=\"b-2-1\"><a class=\"num\" href=\"#r-2-1\">2</a>") &&
+                      Contains(heading, "<text class=\"num t-heading\""),
+                  3172);
+    // The legend counts the blocks of each type; the header counts pages and blocks.
+    RAYOPDF_CHECK(Contains(heading, "class=\"t-heading\">heading <b>1</b></label>") &&
+                      Contains(heading, "class=\"t-paragraph\">paragraph <b>1</b></label>") &&
+                      Contains(heading, "class=\"t-table\">table <b>0</b></label>") &&
+                      Contains(heading, "1 page \xC2\xB7 2 blocks in reading order") &&
+                      Contains(heading, "<small>612 \xC3\x97 792 pt \xC2\xB7 2 blocks</small>"),
+                  3173);
+    // A block's pane entry on each page; the table's one.
+    RAYOPDF_CHECK(Count(table, "<div class=\"blk t-table\"") == 1 && Count(running, "<aside class=\"md\">") == 3,
+                  3174);
+
+    // The pane budget: with room for two blocks' Markdown the panes stop at the third.
+    std::vector<PageData> pages{NewPage(1)};
+    BlockList list;
+    const std::string markdown = "<!-- one -->\n<!-- two -->\n<!-- three -->\n";
+    std::vector<WrittenBlock> written;
+    size_t at = 0;
+    for (uint32_t b = 0; b < 3; ++b) {
+        Block block;
+        block.kind = BlockKind::Comment;
+        block.number = 1;
+        list.blocks.push_back(block);
+        WrittenBlock entry;
+        entry.block = b;
+        entry.begin = at;
+        at = markdown.find('\n', at) + 1;
+        entry.end = at;
+        written.push_back(entry);
+    }
+    std::string small, full;
+    WriteInspect(pages, list, markdown, written, small, 30);
+    WriteInspect(pages, list, markdown, written, full);
+    Show("inspect budget", small);
+    RAYOPDF_CHECK(Contains(small, "id=\"b-2-1\"") && !Contains(small, "id=\"b-3-1\"") &&
+                      Count(small, "The Markdown panes stop here") == 1 && Contains(full, "id=\"b-3-1\"") &&
+                      !Contains(full, "The Markdown panes stop here") && Contains(full, "<a class=\"num\">3</a>"),
+                  3175);
+    // A long block's pane text stops after 600 bytes with an ellipsis; markup is escaped.
+    const std::string longText = "<b>" + std::string(700, 'x') + "\n";
+    WrittenBlock one;
+    one.block = 0;
+    one.end = longText.size();
+    std::string cut;
+    WriteInspect(pages, list, longText, {one}, cut);
+    RAYOPDF_CHECK(Contains(cut, "<pre>&lt;b&gt;" + std::string(597, 'x') + "\xE2\x80\xA6</pre>"), 3176);
 }
 
 // Two bullet items.

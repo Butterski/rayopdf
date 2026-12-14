@@ -423,7 +423,7 @@ Source: [algorithms §6.10](../research/algorithms.md#610-tagged-pdf-as-the-prim
   `vbscript:` or `data:`), formulas with `--math=latex` as `\(…\)` and `\[…\]`.
 - Layout inspector (`--format=inspect`, decided 2026-11-13; `src/layout/inspect_writer.h`): one
   deterministic HTML5 file with a `<style>` block and no script. Per page a
-  `<section id="page-N">` with `<h2>Page N</h2>` and an SVG of `viewBox="0 0 W H"` in PDF points,
+  `<section id="page-N">` with an `<h2>Page N ...</h2>` and an SVG of `viewBox="0 0 W H"` in PDF points,
   drawn under `matrix(1 0 0 -1 0 H)` (origin at the lower left; text counter-flipped so it
   reads upright): every line's text as `<text>` at its start on the baseline with its
   `font-size` and `textLength` (`lengthAdjust="spacingAndGlyphs"`), turned lines along their
@@ -435,6 +435,15 @@ Source: [algorithms §6.10](../research/algorithms.md#610-tagged-pdf-as-the-prim
   `<rect class="cell">` (the union of its lines' boxes); images as `<rect class="image">` with
   their file names. At most 20,000 lines are drawn a page, then a note says how many were not.
   All text is HTML-escaped (control characters as spaces, malformed UTF-8 as U+FFFD).
+  Redesigned 2026-12-14 for 1.4, still without script: light and dark colours; hidden checkboxes
+  (`input.v`, one a block type and one each for the text, order line, cells, removed lines and
+  panes) that the header's legend labels toggle through `:checked ~ main` rules, the labels
+  showing each type's block count; a rail of page thumbnails (`<use href="#pg-N">` of the page's
+  `<g id="pg-N">`); per page an `<svg class="page">`, its block boxes linked to `#b-K-N` with ids
+  `r-K-N`, arrow markers on the order line, and beside it an `aside.md` pane with each block's
+  Markdown (600 bytes a block, then an ellipsis; at most `kInspectMaxPaneBytes`, 4 MiB, a
+  document, then a note) whose numbers link back to the boxes. The `<h2>` gives the page size and
+  block count.
 - Form fields and FreeText annotations (decided 2026-11-26 for 1.2, `--annotations=all`, the
   default): their text is the page's, where it stands, as a viewer shows it on screen; a check box
   or radio button is a task box (`- [x]`, `- [ ]`); a password field and hidden annotations are

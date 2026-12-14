@@ -596,7 +596,7 @@ def check_inspect(c: Checker, work: Path, hello: str) -> None:
     r = c.run("--convert", pages, str(work / "pages.html"), "--format=inspect")
     html = (work / "pages.html").read_text("utf-8") if (work / "pages.html").exists() else ""
     c.check("inspect output", r.returncode == 0 and html.startswith("<!DOCTYPE html>") and "<script" not in html and
-            all(f'<section id="page-{n}">' in html for n in range(1, 8)) and html.count("<svg ") == 7 and
+            all(f'<section id="page-{n}">' in html for n in range(1, 8)) and html.count('<svg class="page"') == 7 and
             '<rect class="t-' in html and "<title>#1 " in html, repr(html[:300]))
     again = c.run("--convert", pages, "-", "--format=inspect")
     c.check("inspect output is deterministic", again.returncode == 0 and again.stdout.decode("utf-8") == html)
