@@ -46,8 +46,8 @@ quality, speed, memory use and robustness: see the
 - **Math:** formulas as Unicode text, or rebuilt as LaTeX with `--math=latex`.
 - **Scans:** an optional OCR add-on reads pages without text, in Latin, CJK and six more scripts.
 - **Careful:** every parser is fuzz-tested, and text that could not be read is marked in the
-  output, never dropped silently. Text a reader cannot see (white on white, or covered) is left
-  out by default and counted in the report.
+  output, never dropped silently. Text a reader cannot see (white on white, covered, or in a
+  layer that is off) is left out by default and counted in the report.
 
 ## Install
 
@@ -146,7 +146,7 @@ Options go after the paths, in any order. The most used:
 | `--tables=html` / `--tables=pipe` | Every table as HTML, or every table as a pipe table. Default: pipe tables, and HTML only for a table whose cells span rows. |
 | `--furniture=keep` | Keep running headers, footers and page numbers (removed by default). |
 | `--annotations=links` / `--annotations=none` | Read link annotations only, or no annotation. Default: links, and the text of form fields (check boxes as task items) and FreeText annotations where it stands. |
-| `--hidden-text=keep` | Read text a reader cannot see. Default: text in the colour of what is under it, or covered by opaque paint, is left out and counted in the report. |
+| `--hidden-text=keep` | Read text a reader cannot see. Default: text in the colour of what is under it, covered by opaque paint, or in an optional content layer that is off, is left out and counted in the report. |
 | `--ocr=off` / `--ocr=force` | Never start the OCR add-on, or also OCR pages that already carry an invisible OCR text layer. |
 | `--report` | Print one JSON record with the document's counters (pages, repairs, OCR, …). |
 | `--workers=N` | Threads (1 to 64). The output never depends on it. |

@@ -77,6 +77,8 @@ struct GlyphUse {
     float matrix[6] = {};             // text space at size 1 to the upright page (Trm)
 };
 
+struct OptionalContent;  // layout/optional_content.h
+
 // Counters of one page for ConvertReport.
 struct PageStats {
     uint64_t glyphs = 0;    // shown codes of the content
@@ -96,11 +98,12 @@ struct PageStats {
 // Interprets page `index` (0-based) of `document` into `page` (cleared first), with its
 // annotations as `annotations` asks. `links` (the JSON output's or internal links', else null),
 // cleared first, also gets the page's link annotations, URI and GoTo (none when `annotations` is
-// None). `hidden` Drop flags the page's hidden text (the conversion's mode); glyph-shape recovery,
+// None). `hidden` Drop flags the page's hidden text (the conversion's mode), with `oc` the
+// document's optional content when it has any (read in drop mode only); glyph-shape recovery,
 // figures and tests read pages with Keep.
 void InterpretPage(const Document& document, Text::FontCache& fonts, int index, AnnotationMode annotations,
                    std::vector<PageLink>* links, PageData& page, PageStats& stats,
-                   HiddenTextMode hidden = HiddenTextMode::Keep);
+                   HiddenTextMode hidden = HiddenTextMode::Keep, const OptionalContent* oc = nullptr);
 
 // The pages the GoTo links of `links` (one list a page) lead to, through the document's
 // destinations (an explicit destination, or one named in the catalog's /Dests or /Names /Dests;

@@ -190,6 +190,41 @@ void KeepTwins(PageData& page, uint32_t count, std::vector<std::pair<uint32_t, H
         std::fill_n(head.begin() + y * kHiddenGridSide + Cell(u.x0, sx), Cell(u.x1, sx) - Cell(u.x0, sx) + 1, kNone);
 }
 
+// Counts the glyphs of `hidden` (glyph, reason) by reason and makes their runs, in glyph order. A
+// run goes on over glyphs that are not tested (the spaces between hidden words) and ends at a
+// tested glyph that stays.
+void CountRuns(PageData& page, std::vector<std::pair<uint32_t, HiddenReason>>& hidden) {
+    if (hidden.empty()) return;
+    std::sort(hidden.begin(), hidden.end());
+    std::vector<HiddenRun>& runs = page.hiddenRuns;
+    uint32_t last = kNone;  // the last glyph of the last run
+    for (const auto& [i, reason] : hidden) {
+        (reason == HiddenReason::Background ? page.hiddenBackground
+         : reason == HiddenReason::Covered  ? page.hiddenCovered
+                                            : page.hiddenLayer)++;
+        const Glyph& g = page.glyphs[i];
+        Rect box{g.u0, g.vb, g.u1, g.vt};
+        if (g.dir != 0) RectFromFrame(g.dir, box.x0, box.y0, box.x1, box.y1);
+        bool join = last != kNone && !runs.empty() && runs.back().reason == reason;
+        for (uint32_t k = last + 1; join && k < i; ++k) {
+            Rect gapBox, gapCore;
+            join = !BoxAndCore(page.glyphs[k], gapBox, gapCore);
+        }
+        if (join) {
+            HiddenRun& run = runs.back();
+            run.x0 = std::min(run.x0, box.x0), run.y0 = std::min(run.y0, box.y0);
+            run.x1 = std::max(run.x1, box.x1), run.y1 = std::max(run.y1, box.y1);
+            run.glyphs++;
+            last = i;
+        } else if (runs.size() < kMaxHiddenRunsPerPage) {
+            runs.push_back(HiddenRun{box.x0, box.y0, box.x1, box.y1, 1, reason});
+            last = i;
+        } else {
+            last = kNone;
+        }
+    }
+}
+
 } // namespace
 
 HiddenScratch& ThreadHiddenScratch() {
@@ -206,6 +241,20 @@ void MarkHiddenText(PageData& page, HiddenScratch& s) {
                                                                      : static_cast<uint32_t>(page.glyphs.size());
     const std::vector<ColourSegment>& segments = s.segments;
     if (count == 0 || segments.empty()) return;
+    std::vector<std::pair<uint32_t, HiddenReason>>& hidden = s.hidden;
+    hidden.clear();
+    // Hidden layers first: every glyph of their segments goes; those a reader would see else count.
+    for (size_t k = 0; s.layers && k < segments.size(); ++k) {
+        if (!segments[k].layer) continue;
+        const uint32_t end = std::min(k + 1 < segments.size() ? segments[k + 1].firstGlyph : count, count);
+        for (uint32_t i = segments[k].firstGlyph; i < end; ++i) {
+            Glyph& g = page.glyphs[i];
+            if (g.flags & kGlyphDropped) continue;
+            const bool shown = !(g.flags & kUntested);
+            g.flags |= kGlyphDropped;
+            if (shown) hidden.emplace_back(i, HiddenReason::Layer);
+        }
+    }
     const PaintRecord* paints = s.paints.get();
     const uint32_t paintCount = s.paintCount;
     // Colour segments compared with their background: near white (bare paper is white), or near the
@@ -259,7 +308,10 @@ void MarkHiddenText(PageData& page, HiddenScratch& s) {
         if (r.glyphMark > 0) coverEnd = std::min(r.glyphMark, count);
         fills.push_back(near ? j | kNearFill : j);
     }
-    if (!white && fills.empty()) return;
+    if (!white && fills.empty()) {
+        if (!hidden.empty()) KeepTwins(page, count, hidden, s);
+        return CountRuns(page, hidden);
+    }
 
     const float sx = page.width > 0 ? static_cast<float>(kHiddenGridSide) / page.width : 0.0f;
     const float sy = page.height > 0 ? static_cast<float>(kHiddenGridSide) / page.height : 0.0f;
@@ -294,8 +346,6 @@ void MarkHiddenText(PageData& page, HiddenScratch& s) {
         return r.kind == PaintKind::Fill && Holds(r, core) && Near(rgb, r.rgb);
     };
     const auto type3 = [&](const Glyph& g) { return g.font < s.type3.size() && s.type3[g.font] != 0; };
-    std::vector<std::pair<uint32_t, HiddenReason>>& hidden = s.hidden;
-    hidden.clear();
 
     // Near white: every glyph is compared (bare paper is white).
     for (size_t k = 0; white && k < segments.size() && !failed; ++k) {
@@ -393,36 +443,7 @@ void MarkHiddenText(PageData& page, HiddenScratch& s) {
     }
     // A hidden glyph with a visible twin stays: its text shows (KeepTwins).
     if (!hidden.empty()) KeepTwins(page, count, hidden, s);
-    if (hidden.empty()) return;
-
-    // Counts and runs, in glyph order. A run goes on over glyphs that are not tested (the spaces
-    // between hidden words) and ends at a tested glyph that stays.
-    std::sort(hidden.begin(), hidden.end());
-    std::vector<HiddenRun>& runs = page.hiddenRuns;
-    uint32_t last = kNone;  // the last glyph of the last run
-    for (const auto& [i, reason] : hidden) {
-        (reason == HiddenReason::Background ? page.hiddenBackground : page.hiddenCovered)++;
-        const Glyph& g = page.glyphs[i];
-        Rect box{g.u0, g.vb, g.u1, g.vt};
-        if (g.dir != 0) RectFromFrame(g.dir, box.x0, box.y0, box.x1, box.y1);
-        bool join = last != kNone && !runs.empty() && runs.back().reason == reason;
-        for (uint32_t k = last + 1; join && k < i; ++k) {
-            Rect gapBox, gapCore;
-            join = !BoxAndCore(page.glyphs[k], gapBox, gapCore);
-        }
-        if (join) {
-            HiddenRun& run = runs.back();
-            run.x0 = std::min(run.x0, box.x0), run.y0 = std::min(run.y0, box.y0);
-            run.x1 = std::max(run.x1, box.x1), run.y1 = std::max(run.y1, box.y1);
-            run.glyphs++;
-            last = i;
-        } else if (runs.size() < kMaxHiddenRunsPerPage) {
-            runs.push_back(HiddenRun{box.x0, box.y0, box.x1, box.y1, 1, reason});
-            last = i;
-        } else {
-            last = kNone;
-        }
-    }
+    CountRuns(page, hidden);
 }
 
 } // namespace RayoPdf::Layout

@@ -67,8 +67,8 @@ is left out without a comment, and only counted there:
 
 - hidden text under visible text (an invisible duplicate, or text clipped away), in
   `hidden_glyphs`;
-- text a reader cannot see (in the colour of what is under it, or covered by opaque paint),
-  left out by default, in `hidden_text` and in the JSON pages' `hidden`; `--hidden-text=keep`
+- text a reader cannot see (in the colour of what is under it, covered by opaque paint, or in an
+  optional content layer that is off), left out by default, in `hidden_text` and in the JSON pages' `hidden`; `--hidden-text=keep`
   reads it;
 - glyphs the fonts map to no text, in `unmapped_glyphs` (a page made mostly of them gets the
   comment above);

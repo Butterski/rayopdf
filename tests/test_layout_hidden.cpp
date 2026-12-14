@@ -3,14 +3,19 @@
 // of what lies under it and text under an opaque rectangle painted after it are left out and
 // counted in drop mode (the default); look-alikes stay (strokes, curves, shadings, images,
 // translucent paint, Type 3 glyphs, annotations, OCR text layers, clips that are no rectangle,
-// shaded table rows, edges, copies of visible text); keep mode reads all of it as 1.3 did. PDFs are built in memory
-// (tests/pdf_builder.h). Exit codes 3050-3069, 3091 and 3092.
+// shaded table rows, edges, copies of visible text); what optional content that is off draws is
+// left out too (marked content, membership dictionaries, forms, images, annotations); keep mode
+// reads all of it as 1.3 did. PDFs are built in memory (tests/pdf_builder.h). Exit codes
+// 3050-3079, 3091 and 3092.
 #include "check.h"
 #include "pdf_builder.h"
 
 #include "layout/convert.h"
+#include "layout/interpreter.h"
 #include "layout/ocr.h"
+#include "layout/optional_content.h"
 #include "pdf/document.h"
+#include "text/font.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -35,11 +40,13 @@ std::string Text(double x, double y, const std::string& text) {
 const std::string kVisible = Text(72, 740, "Visible line of text");
 
 // One page (US Letter) showing kVisible and then `content`, with `resources` added to the page's
-// /Resources (Helvetica is /F1) and `annots` as its /Annots entries; objects the caller adds to
-// `b` first (Add returns their numbers) are referenced by number.
+// /Resources (Helvetica is /F1), `annots` as its /Annots entries and `catalog` added to the
+// catalog; objects the caller adds to `b` first (Add returns their numbers) are referenced by
+// number.
 struct HiddenDoc {
     PdfBuilder b;
-    std::string Build(const std::string& content, const std::string& resources = "", const std::string& annots = "") {
+    std::string Build(const std::string& content, const std::string& resources = "", const std::string& annots = "",
+                      const std::string& catalogExtra = "") {
         const int catalog = b.Reserve();
         const int pages = b.Reserve();
         const int stream = b.AddFlateStream("", kVisible + content);
@@ -49,7 +56,7 @@ struct HiddenDoc {
                   "/Helvetica >> >> " +
                   resources + " >> /Contents " + std::to_string(stream) + " 0 R" +
                   (annots.empty() ? std::string() : " /Annots [" + annots + "]") + " >>");
-        b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R >>");
+        b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R " + catalogExtra + " >>");
         b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
         return b.Build(catalog);
     }
@@ -85,6 +92,7 @@ bool Reads(const std::string& pdf, const std::string& kept, const std::string& d
 // Every page of the tests that drop text, with the text they drop: keep mode reads it.
 struct Dropping {
     std::string pdf, text;
+    int code = 3069;  // the keep check's code
 };
 std::vector<Dropping> dropping;
 
@@ -273,15 +281,144 @@ void TestEdge() {
     dropping.push_back({pdf, "Q"});
 }
 
-// 3069: keep mode reads every page above as 1.3 did, and reports and writes nothing new.
+// A page with an optional content group /L1 (object `group`, named in /Properties with
+// `properties`) and the configuration `config` (`%` stands for the group's reference) drawing
+// `content` after the visible line. A content stream holds no references: a membership dictionary
+// that names groups is named in /Properties too.
+struct LayerDoc {
+    HiddenDoc doc;
+    int group = doc.b.Add("<< /Type /OCG /Name (Layer one) >>");
+    std::string Ref() const { return std::to_string(group) + " 0 R"; }
+    std::string Build(const std::string& content, std::string config, const std::string& resources = "",
+                      const std::string& annots = "", const std::string& properties = "") {
+        for (size_t at; (at = config.find('%')) != std::string::npos;) config.replace(at, 1, Ref());
+        return doc.Build(content, "/Properties << /L1 " + Ref() + " " + properties + " >> " + resources, annots,
+                         "/OCProperties << /OCGs [" + Ref() + "] /D << " + config + " >> >>");
+    }
+};
+
+// 3070-3074: a marked-content sequence of a group that is off (in /OFF; not in /ON under
+// /BaseState /OFF; a membership dictionary /AllOff of a group that is on; /VE [/Not g] of one)
+// goes as a hidden layer; one that is on stays.
+void TestLayers() {
+    const std::string marked = "/OC /L1 BDC\n" + Text(72, 650, "Layer words") + "EMC\n";
+    {
+        LayerDoc layer;
+        const std::string pdf = layer.Build(marked, "/OFF [%]");
+        ConvertReport report;
+        const std::string md = Convert(pdf, HiddenTextMode::Drop, &report);
+        const std::string json = Convert(pdf, HiddenTextMode::Drop, nullptr, OutputFormat::Json);
+        RAYOPDF_CHECK(!Has(md, "Layer") && Has(md, "Visible line of text") && report.hiddenLayer == 10 &&
+                          Has(json, "{\"reason\":\"layer\",\"box\":[") && Has(json, "],\"glyphs\":10}]"),
+                      3070);
+        dropping.push_back({pdf, "Layer words", 3079});
+    }
+    {
+        LayerDoc layer;
+        RAYOPDF_CHECK(Reads(layer.Build(marked, "/ON [%]"), "Layer words"), 3071);
+    }
+    {
+        LayerDoc layer;
+        RAYOPDF_CHECK(Reads(layer.Build(marked, "/BaseState /OFF /ON [%]"), "Layer words"), 3072);
+    }
+    {
+        LayerDoc layer;
+        const std::string pdf =
+            layer.Build("/OC /M1 BDC\n" + Text(72, 650, "Member words") + "EMC\n", "/ON [%]", "", "",
+                        "/M1 << /Type /OCMD /OCGs [" + layer.Ref() + "] /P /AllOff >>");
+        ConvertReport report;
+        const std::string md = Convert(pdf, HiddenTextMode::Drop, &report);
+        RAYOPDF_CHECK(!Has(md, "Member") && report.hiddenLayer == 11, 3073);
+        dropping.push_back({pdf, "Member words", 3079});
+    }
+    {
+        LayerDoc layer;
+        const std::string pdf =
+            layer.Build("/OC /M1 BDC\n" + Text(72, 650, "Negated words") + "EMC\n", "/ON [%]", "", "",
+                        "/M1 << /Type /OCMD /VE [/Not " + layer.Ref() + "] >>");
+        ConvertReport report;
+        const std::string md = Convert(pdf, HiddenTextMode::Drop, &report);
+        RAYOPDF_CHECK(!Has(md, "Negated") && report.hiddenLayer == 12, 3074);
+        dropping.push_back({pdf, "Negated words", 3079});
+    }
+}
+
+// 3075-3078: a Form XObject and an image XObject with /OC off, an annotation with /OC off, and a
+// ruled table inside a sequence that is off draw nothing.
+void TestLayerObjects() {
+    {
+        LayerDoc layer;
+        const int form = layer.doc.b.AddStream("/Type /XObject /Subtype /Form /BBox [0 0 612 792] /OC " + layer.Ref() +
+                                                   " /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 "
+                                                   "/BaseFont /Helvetica >> >> >>",
+                                               Text(72, 650, "Form words"));
+        const std::string pdf =
+            layer.Build("/Fm1 Do\n", "/OFF [%]", "/XObject << /Fm1 " + std::to_string(form) + " 0 R >>");
+        ConvertReport report;
+        const std::string md = Convert(pdf, HiddenTextMode::Drop, &report);
+        RAYOPDF_CHECK(!Has(md, "Form words") && report.hiddenLayer == 9, 3075);
+        dropping.push_back({pdf, "Form words", 3079});
+    }
+    {
+        LayerDoc layer;
+        const int image = layer.doc.b.AddStream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace "
+                                                "/DeviceGray /BitsPerComponent 8 /OC " +
+                                                    layer.Ref(),
+                                                std::string(4, '\x40'));
+        const std::string pdf = layer.Build("q 200 0 0 200 72 400 cm /Im1 Do Q\n", "/OFF [%]",
+                                            "/XObject << /Im1 " + std::to_string(image) + " 0 R >>");
+        std::unique_ptr<Document> document;
+        RAYOPDF_CHECK(Document::Open(pdf, "", document) == OpenStatus::Ok, 3091);
+        const OptionalContent oc = ReadOptionalContent(*document);
+        Text::FontCache fonts(*document);
+        PageData drop, keep;
+        PageStats stats;
+        InterpretPage(*document, fonts, 0, AnnotationMode::All, nullptr, drop, stats, HiddenTextMode::Drop, &oc);
+        InterpretPage(*document, fonts, 0, AnnotationMode::All, nullptr, keep, stats, HiddenTextMode::Keep, &oc);
+        RAYOPDF_CHECK(oc.present && drop.images.empty() && keep.images.size() == 1, 3076);
+    }
+    {
+        LayerDoc layer;
+        const int appearance = layer.doc.b.AddStream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 240 30] /Resources << /Font << /Helv << /Type /Font /Subtype "
+            "/Type1 /BaseFont /Helvetica >> >> >>",
+            "0 g BT /Helv 10 Tf 4 10 Td (Note in a layer) Tj ET");
+        const int annot = layer.doc.b.Add("<< /Type /Annot /Subtype /FreeText /Rect [60 600 300 630] /OC " + layer.Ref() +
+                                          " /Contents (Note in a layer) /DA (/Helv 10 Tf 0 g) /AP << /N " +
+                                          std::to_string(appearance) + " 0 R >> >>");
+        const std::string pdf = layer.Build(Text(72, 650, "Body text"), "/OFF [%]", "", std::to_string(annot) + " 0 R");
+        RAYOPDF_CHECK(Reads(pdf, "Body text", "Note in a layer"), 3077);
+        dropping.push_back({pdf, "Note in a layer", 3079});
+    }
+    {
+        // A ruled 3 by 3 table of numbers.
+        std::string table = "0 G 0.5 w\n";
+        for (int k = 0; k <= 3; ++k) {
+            table += "72 " + std::to_string(700 - 20 * k) + " m 372 " + std::to_string(700 - 20 * k) + " l S\n";
+            table += std::to_string(72 + 100 * k) + " 700 m " + std::to_string(72 + 100 * k) + " 640 l S\n";
+        }
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 3; ++col)
+                table += Text(80 + 100 * col, 686 - 20 * row, "c" + std::to_string(row) + std::to_string(col));
+        LayerDoc on, off;
+        ConvertReport shown, hidden;
+        Convert(on.Build(table, "/ON [%]"), HiddenTextMode::Drop, &shown);
+        const std::string pdf = off.Build("/OC /L1 BDC\n" + table + "EMC\n", "/OFF [%]");
+        Convert(pdf, HiddenTextMode::Drop, &hidden);
+        RAYOPDF_CHECK(shown.tables == 1 && hidden.tables == 0 && hidden.hiddenLayer == 27, 3078);
+        dropping.push_back({pdf, "c11", 3079});
+    }
+}
+
+// 3069, 3079: keep mode reads every page above as 1.3 did, and reports and writes nothing new.
 void TestKeep() {
     for (const Dropping& page : dropping) {
         ConvertReport report;
         const std::string md = Convert(page.pdf, HiddenTextMode::Keep, &report);
         const std::string json = Convert(page.pdf, HiddenTextMode::Keep, nullptr, OutputFormat::Json);
         RAYOPDF_CHECK(Has(md, page.text) && !report.hiddenTextReported && report.hiddenBackground == 0 &&
-                          report.hiddenCovered == 0 && !Has(json, "\"hidden\""),
-                      3069);
+                          report.hiddenCovered == 0 && report.hiddenLayer == 0 && !Has(json, "\"hidden\""),
+                      page.code);
     }
 }
 
@@ -301,6 +438,8 @@ int main() {
     TestShadedRows();
     TestEdge();
     TestTwins();
+    TestLayers();
+    TestLayerObjects();
     TestKeep();
     std::puts("layout hidden text: all checks passed");
     return 0;

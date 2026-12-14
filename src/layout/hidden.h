@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Text a reader cannot see (--hidden-text, roadmap D7): glyphs whose fill colour is the colour of
-// what is painted under them (white on bare paper included), and glyphs an opaque fill painted
-// after them covers. With HiddenTextMode::Drop the interpreter (layout/interpreter.h) records, for
-// the page it reads, every paint in paint order and the fill colour of its glyphs by segments, in
-// the calling thread's HiddenScratch; MarkHiddenText, run once the page's content and annotations
-// are read, flags the hidden glyphs kGlyphDropped (they stay in place: glyph i is glyph i) and
-// counts them in PageData::hiddenBackground and hiddenCovered, with their runs
-// (PageData::hiddenRuns). Hidden text is never written anywhere.
+// what is painted under them (white on bare paper included), glyphs an opaque fill painted after
+// them covers, and glyphs drawn in optional content that is off (layout/optional_content.h). With
+// HiddenTextMode::Drop the interpreter (layout/interpreter.h) records, for the page it reads, every
+// paint in paint order and the fill colour of its glyphs by segments, in the calling thread's
+// HiddenScratch; MarkHiddenText, run once the page's content and annotations are read, flags the
+// hidden glyphs kGlyphDropped (they stay in place: glyph i is glyph i) and counts them in
+// PageData::hiddenBackground, hiddenCovered and hiddenLayer, with their runs (PageData::hiddenRuns).
+// Hidden text is never written anywhere.
 //
 // Boxes are on the upright page, in points. A glyph's box is its frame box (u0..u1, vb..vt) turned
 // back by its direction; its core is the frame box less a fifth of its height at the top and the
@@ -69,11 +70,13 @@ struct PaintRecord {
 
 // Glyphs from firstGlyph to the next segment's first share a fill colour (0xRRGGBB); `test`: the
 // colour is known and the glyphs are filled only (render mode 0 or 4) and visible. Glyphs of a
-// Type 3 font are left out of the comparison one by one (`type3`).
+// Type 3 font are left out of the comparison one by one (`type3`). `layer`: the glyphs are drawn
+// in optional content that is off (layout/optional_content.h) and all go.
 struct ColourSegment {
     uint32_t firstGlyph;
     uint32_t rgb;
     bool test;
+    bool layer;
 };
 
 struct HiddenScratch {
@@ -87,6 +90,7 @@ struct HiddenScratch {
     // colours of their own (not compared with their background).
     std::vector<uint8_t> type3;
     uint32_t paintCappedAt = UINT32_MAX;
+    bool layers = false;  // some segment is a hidden layer
     // Lower bounds of the core of a tested glyph: its height on the page for glyphs turned 0 or 2,
     // its width on the page for glyphs turned 1 or 3 (infinity while the page has none).
     float coreHeight = std::numeric_limits<float>::infinity();
@@ -101,6 +105,7 @@ struct HiddenScratch {
         segments.clear();
         type3.clear();
         paintCappedAt = UINT32_MAX;
+        layers = false;
         coreHeight = coreWidth = std::numeric_limits<float>::infinity();
     }
 };

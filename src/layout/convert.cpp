@@ -6,6 +6,7 @@
 #include "layout/hidden.h"
 #include "layout/interpreter.h"
 #include "layout/metadata.h"
+#include "layout/optional_content.h"
 #include "layout/ocr.h"
 #include "layout/page_pool.h"
 #include "layout/pipeline.h"
@@ -50,6 +51,8 @@ struct Conversion {
     Structure structure;
     // The JSON output's, and the GoTo links internal links anchor: a list a page (empty otherwise).
     std::vector<std::vector<PageLink>> links;
+    // Drop mode: the optional content's default configuration (layout/optional_content.h).
+    OptionalContent oc;
 };
 
 // A page just interpreted: its counters into its quality, and its OCR route. They read the page
@@ -125,7 +128,7 @@ bool InterpretShared(const Document& document, const ConvertOptions& options, in
             }
             InterpretPage(document, cache, first + static_cast<int>(slot), options.annotations,
                           conversion.links.empty() ? nullptr : &conversion.links[slot], conversion.pages[slot],
-                          stats[slot], options.hiddenText);
+                          stats[slot], options.hiddenText, &conversion.oc);
             Measure(stats[slot], options.ocr.mode, slot, conversion);
         });
     }
@@ -190,6 +193,7 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
         if (options.ocr.mode != OcrMode::Off) conversion->routes.resize(pages.size());
         if (options.format == OutputFormat::Json || Anchored(options)) conversion->links.resize(pages.size());
     }
+    if (options.hiddenText == HiddenTextMode::Drop) conversion->oc = ReadOptionalContent(document);
     const unsigned workers = PageWorkers(options.pageWorkers, pages.size());
     if (workers > 1) {
         pool.reset(new PagePool(workers));
@@ -203,7 +207,7 @@ std::unique_ptr<Conversion> ConvertDocument(const Document& document, const Conv
             PageStats stats;
             InterpretPage(document, fonts, index, options.annotations,
                           conversion->links.empty() ? nullptr : &conversion->links[slot], pages[slot], stats,
-                          options.hiddenText);
+                          options.hiddenText, &conversion->oc);
             Measure(stats, options.ocr.mode, slot, *conversion);
             Tally(stats, report);
         }

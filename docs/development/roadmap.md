@@ -458,8 +458,8 @@ Source: [algorithms §6.10](../research/algorithms.md#610-tagged-pdf-as-the-prim
   `Result.images`, keyed by their link target; the loaders' `describe_image=` writes a
   description as each image's alt text.
 - Text a reader cannot see (decided 2026-12-14 for 1.4) is dropped by default: text in the
-  colour of what is painted under it, text covered by opaque paint drawn after it, and (from
-  step 1.3 of the 1.4 plan) text in optional-content layers that are off. It is never written,
+  colour of what is painted under it, text covered by opaque paint drawn after it, and text in
+  optional content layers that are off in the document's default view. It is never written,
   as it may be an injected prompt or a failed redaction; the report record counts it in
   `hidden_text` and the JSON pages list its boxes in `hidden`. `--hidden-text=keep` restores
   1.3's behaviour and bytes.

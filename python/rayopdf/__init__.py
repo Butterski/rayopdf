@@ -205,7 +205,8 @@ def convert(source: Union[str, os.PathLike, bytes, bytearray, memoryview], *, pa
     pages: 3, "2-5", (2, None); workers: page threads, 1 to 64; annotations: True or "all" (links,
     and the text of form fields and FreeText annotations), "links" (links only), False or "none"
     (no annotation read); hidden_text: drop or keep (text a reader cannot see, in the colour of
-    what is under it or covered by opaque paint, left out and counted in the report, or read).
+    what is under it, covered by opaque paint or in a layer that is off, left out and counted in
+    the report, or read).
     Raises a RayoPdfError subclass when the conversion fails.
     """
     if isinstance(source, (bytes, bytearray, memoryview)):

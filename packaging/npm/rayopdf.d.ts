@@ -46,7 +46,7 @@ export interface ConvertOptions {
   structure?: boolean;
   /** Annotations: true or "all" (default; links become Markdown links, and the text of form fields and FreeText annotations is read), "links" (links only), false or "none" (no annotation read). */
   annotations?: boolean | "all" | "links" | "none";
-  /** Hidden text: "drop" (default; text a reader cannot see, in the colour of what is under it or covered by opaque paint, is left out and counted in the report) or "keep" (read it). */
+  /** Hidden text: "drop" (default; text a reader cannot see, in the colour of what is under it, covered by opaque paint or in a layer that is off, is left out and counted in the report) or "keep" (read it). */
   hiddenText?: "drop" | "keep";
   /** Write a verified RayoMD source payload as it is (default true). */
   exact?: boolean;

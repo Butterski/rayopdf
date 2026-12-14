@@ -118,7 +118,7 @@ Options go after the output path, in any order:
 | Every table as a pipe table, spans flattened (readers without HTML) | `--tables=pipe` |
 | Keep running headers, footers and page numbers | `--furniture=keep` (default `drop`) |
 | Encrypted PDF | `--password=PW` |
-| Keep text a reader cannot see (white on white, covered by opaque paint) | `--hidden-text=keep` (default `drop`: left out, counted in the record's `hidden_text`, and listed as boxes in the JSON pages' `hidden`) |
+| Keep text a reader cannot see (white on white, covered by opaque paint, in a layer that is off) | `--hidden-text=keep` (default `drop`: left out, counted in the record's `hidden_text`, and listed as boxes in the JSON pages' `hidden`) |
 | Ignore the tags of a tagged PDF | `--no-structure` (layout analysis only) |
 | Links as plain text, no form-field values | `--annotations=none` (`links`: links only, without form-field values and FreeText notes) |
 | Re-read a PDF RayoMD made from Markdown | `--no-exact` (by default its embedded, verified Markdown source is written as it is) |

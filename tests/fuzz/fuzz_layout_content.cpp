@@ -8,8 +8,9 @@
 // synthesized appearance); and a highlight over the page whose comment, author and date are those
 // bytes, written as JSON (the text its quads cover). On the page, the input sits between the paint
 // the hidden-text tests read (layout/hidden.h): fill colours set by rg and by cs and sc in a
-// /ColorSpace resource, an opaque rectangle under it, and one over it with a shading; the page is
-// converted again with --hidden-text=keep.
+// /ColorSpace resource, an opaque rectangle under it, and one over it with a shading; then the form
+// once more in a marked-content sequence of an optional content group that is off (the catalog's
+// /OCProperties). The page is converted again with --hidden-text=keep.
 #include "../pdf_builder.h"
 
 #include "layout/convert.h"
@@ -27,6 +28,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const int pages = b.Reserve();
     const int page = b.Reserve();
     const int form = b.Reserve();
+    const std::string group = std::to_string(b.Add("<< /Type /OCG /Name (x) >>")) + " 0 R";
     const std::string resources =
         "<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> "
         "/F2 << /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [<< /Type /Font "
@@ -34,7 +36,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         "/DW 500 >>] >> >> "
         "/ExtGState << /G1 << /ca 0 /Font [" + std::to_string(b.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>")) +
         " 0 R 9] >> >> "
-        "/Properties << /P1 << /MCID 3 /ActualText (alt) >> >> "
+        "/Properties << /P1 << /MCID 3 /ActualText (alt) >> /OC1 " + group + " >> "
         "/ColorSpace << /CS1 [/CalRGB << /WhitePoint [0.9505 1 1.089] >>] >> "
         "/Shading << /Sh1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 600 0] /Function << /FunctionType 2 "
         "/Domain [0 1] /C0 [0 0 0] /C1 [1 1 1] /N 1 >> >> >> "
@@ -44,7 +46,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                            resources + " /Length " + std::to_string(stream.size()) + " >>\nstream\n" + stream + "\nendstream";
     b.Set(form, formBody);
     const int contents = b.AddStream("", "0.2 0.4 0.6 rg 20 20 500 700 re f /CS1 cs 0.9 0.9 0.9 sc\n" + stream +
-                                             "\nq 1 g 30 30 200 200 re f 0 0 0 rg /Sh1 sh Q");
+                                             "\nq 1 g 30 30 200 200 re f 0 0 0 rg /Sh1 sh Q\n/OC /OC1 BDC /X1 Do EMC");
     // The input's first bytes as a PDF hex string.
     std::string hex = "<";
     for (size_t i = 0; i < size && i < 64; ++i) {
@@ -68,7 +70,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     b.Set(page, "<< /Type /Page /Parent " + std::to_string(pages) + " 0 R /MediaBox [0 0 612 792] /Resources " +
                     resources + " /Contents " + std::to_string(contents) + " 0 R /Annots [" + annots + "] >>");
     b.Set(catalog, "<< /Type /Catalog /Pages " + std::to_string(pages) +
-                       " 0 R /Outlines << /First << /Title (Title) >> >> /AcroForm << /DR << /Font << /Helv << /Type "
+                       " 0 R /OCProperties << /OCGs [" + group + "] /D << /OFF [" + group +
+                       "] >> >> /Outlines << /First << /Title (Title) >> >> /AcroForm << /DR << /Font << /Helv << /Type "
                        "/Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /DA (/Helv 0 Tf 0 g) >> >>");
     b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(page) + " 0 R] /Count 1 >>");
     const std::string pdf = b.Build(catalog);

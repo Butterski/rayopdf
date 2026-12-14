@@ -9,6 +9,7 @@
 #include "layout/hidden.h"
 #include "layout/math.h"
 #include "layout/metadata.h"
+#include "layout/optional_content.h"
 #include "layout/path_box.h"
 #include "pdf/content_lexer.h"
 #include "pdf/syntax.h"
@@ -240,13 +241,17 @@ const uint16_t kPdfDocHigh[33] = {
     0x0152, 0x0160, 0x0178, 0x017D, 0x0131, 0x0142, 0x0153, 0x0161, 0x017E, 0xFFFD, 0x20AC,
 };
 
+enum : uint8_t { kMarkedArtifact = 1, kMarkedLayer = 2 };
+
 // One marked-content sequence of the stack.
 struct MarkedContent {
     uint32_t firstGlyph = 0;
     uint32_t actualText = 0;     // offset in the page text
     uint32_t actualLength = 0;
     bool hasActualText = false;
-    bool artifact = false;
+    // kMarkedArtifact: an Artifact sequence; kMarkedLayer: optional content that is off
+    // (layout/optional_content.h). One byte, so that EMC tests both at once.
+    uint8_t kind = 0;
     int32_t previousMcid = -1;
     uint8_t previousStream = 0;
 };
@@ -445,9 +450,10 @@ RAYOPDF_NOINLINE bool GeneralGlyphBox(const Placement& p, double width, double v
 class Interpreter {
 public:
     Interpreter(const Document& document, Text::FontCache& fonts, PageData& page, PageStats& stats,
-                HiddenTextMode hidden)
+                HiddenTextMode hidden, const OptionalContent* oc)
         : doc_(document), fonts_(fonts), page_(page), stats_(stats),
-          hidden_(hidden == HiddenTextMode::Drop ? &ThreadHiddenScratch() : nullptr) {
+          hidden_(hidden == HiddenTextMode::Drop ? &ThreadHiddenScratch() : nullptr),
+          oc_(hidden_ && oc && oc->present ? oc : nullptr) {
         if (hidden_) {
             hidden_->Clear();
             paintAt_ = hidden_->paints.get();
@@ -480,6 +486,9 @@ private:
     void RunForm(const PdfValue& xobject, uint32_t num, const PdfValue& fallbackResources, int depth);
     const PdfValue* FindXObject(const PdfValue& xobjects, std::string_view name);
     void BeginMarked(std::string_view tag, const PdfValue* properties, const PdfValue& resources);
+    // Optional content that is off (layout/optional_content.h): a sequence of tag OC whose group is
+    // off raises the layer depth. Out of line: BeginMarked runs for every sequence.
+    RAYOPDF_NOINLINE void BeginLayer(std::string_view tag, const PdfValue& properties, const PdfValue& resources);
     void EndMarked();
     uint8_t MarkStream();
     void Paint(bool fill, bool stroke);
@@ -498,6 +507,10 @@ private:
     // (dirty_): drop mode starts a colour segment at glyph `glyph` when the colour or its test
     // differs from the last segment's.
     RAYOPDF_NOINLINE void NoteColour(size_t glyph);
+    // Into or out of optional content that is off: the next text operator starts a segment; what
+    // the layer painted (shapes, rulings, images, paint records) goes when it ends. Out of line:
+    // rare.
+    RAYOPDF_NOINLINE void SetLayerDepth(uint32_t depth);
     // `cs`: the fill colour space `name` (black, or an unknown colour).
     void SetFillSpace(const PdfValue& resources, std::string_view name);
     // `sc` and `scn`: a colour of the space's components, else an unknown colour.
@@ -664,6 +677,14 @@ private:
     // again. Text operators read the flag only, so that their code keeps its shape (a call in
     // RunFor's new-run path cost +0.13 % odl).
     uint8_t dirty_ = kDirtyColour;
+    // Drop mode, a document with optional content: its default configuration (null otherwise), and
+    // how many of the open marked-content sequences and forms are off. What is drawn while it is
+    // not 0 is left out: its glyphs as a hidden layer (MarkHiddenText), and the shapes, rulings,
+    // images and paint records it made go when it ends (SetLayerDepth).
+    const OptionalContent* oc_ = nullptr;
+    uint32_t ocHiddenDepth_ = 0;
+    // What the page held when the outermost hidden layer began (SetLayerDepth).
+    size_t layerShapes_ = 0, layerRulings_ = 0, layerImages_ = 0, layerInlineImages_ = 0, layerPaints_ = 0;
     uint32_t translucentForms_ = 0;
     // cs's last colour space by resource dictionary (its entries) and name, as SetFont keeps fonts.
     struct SpaceMemo {
@@ -1008,6 +1029,9 @@ bool Interpreter::Execute(Op op, const ContentLexer& lexer, const PdfValue& reso
             return false;
         }
         BeginMarked(operands[operands.size() - 2].Name(), &operands.back(), resources);
+        // Optional content (BDC /OC /name) in a document that has any.
+        if (RAYOPDF_UNLIKELY(oc_ != nullptr) && markedOverflow_ == 0)
+            BeginLayer(operands[operands.size() - 2].Name(), operands.back(), resources);
         return true;
     case Op::BMC:
         BeginMarked(operands.empty() ? std::string_view() : operands.back().Name(), nullptr, resources);
@@ -1103,11 +1127,13 @@ void Interpreter::NoteColour(size_t glyph) {
     if (!hidden_) return;
     std::vector<ColourSegment>& segments = hidden_->segments;
     // Filled only (modes 0 and 4: a stroke's colour is not read), visible, in a known colour; a
-    // Type 3 font's glyphs are left out glyph by glyph (MarkHiddenText).
-    const bool test = (gs_.render & 3) == 0 && !gs_.transparent && gs_.fill < kFillUnknown;
+    // Type 3 font's glyphs are left out glyph by glyph (MarkHiddenText). In a hidden layer every
+    // glyph goes.
+    const bool layer = ocHiddenDepth_ != 0;
+    const bool test = !layer && (gs_.render & 3) == 0 && !gs_.transparent && gs_.fill < kFillUnknown;
     const uint32_t rgb = gs_.fill & kFillRgb;
-    if (segments.empty() || segments.back().rgb != rgb || segments.back().test != test)
-        segments.push_back(ColourSegment{static_cast<uint32_t>(glyph), rgb, test});
+    if (segments.empty() || segments.back().rgb != rgb || segments.back().test != test || segments.back().layer != layer)
+        segments.push_back(ColourSegment{static_cast<uint32_t>(glyph), rgb, test, layer});
 }
 
 // A stencil mask of one sample that paints (BI /IM true /W 1 /H 1, its sample 0 unless /D [1 0]) is
@@ -1423,7 +1449,11 @@ void Interpreter::DoXObject(const PdfValue& resources, std::string_view name, in
     const PdfValue& xobject = doc_.Resolve(*entry);
     if (!xobject.IsStream()) return;
     const PdfValue& subtype = doc_.Get(xobject, "Subtype");
+    // An XObject in optional content that is off is not drawn (§8.11.3.3).
+    const PdfValue* oc = oc_ ? xobject.Find("OC") : nullptr;
+    const bool off = oc && !oc_->Visible(doc_, *oc);
     if (subtype.IsName("Image")) {
+        if (off) return;
         const Box box = Intersect(UnitSquare(gs_.ctm), gs_.clip);
         if (box.Empty()) return;
         if (hidden_) RecordPaint(box, PaintKind::Other, 0);
@@ -1448,7 +1478,11 @@ void Interpreter::DoXObject(const PdfValue& resources, std::string_view name, in
         skipped_ = true;  // this form only: the page goes on
         return;
     }
+    // A form that leaves a sequence open leaves the layer depth as it found it.
+    const uint32_t outer = ocHiddenDepth_;
+    if (off) SetLayerDepth(outer + 1);
     RunForm(xobject, entry->IsRef() ? entry->refNum : 0, resources, depth);
+    if (ocHiddenDepth_ != outer) SetLayerDepth(outer);
 }
 
 void Interpreter::RunForm(const PdfValue& xobject, uint32_t num, const PdfValue& fallbackResources, int depth) {
@@ -1520,8 +1554,8 @@ void Interpreter::BeginMarked(std::string_view tag, const PdfValue* properties, 
     mc.firstGlyph = static_cast<uint32_t>(page_.glyphs.size());
     mc.previousMcid = mcid_;
     mc.previousStream = mcStream_;
-    mc.artifact = tag == "Artifact";
-    if (mc.artifact) artifactDepth_++;
+    mc.kind = tag == "Artifact" ? kMarkedArtifact : 0;
+    if (mc.kind) artifactDepth_++;
     if (properties) {
         const PdfValue* dict = properties;
         if (properties->IsName()) dict = &doc_.Get(doc_.Get(resources, "Properties"), properties->Name());
@@ -1562,6 +1596,32 @@ void Interpreter::BeginMarked(std::string_view tag, const PdfValue* properties, 
     marked_.push_back(mc);
 }
 
+void Interpreter::SetLayerDepth(uint32_t depth) {
+    if (ocHiddenDepth_ == 0 && depth != 0) {
+        layerShapes_ = page_.shapes.size(), layerRulings_ = page_.rulings.size();
+        layerImages_ = page_.images.size(), layerInlineImages_ = page_.inlineImages.size();
+        // An index: the store may grow (PaintRoom) while the layer is drawn.
+        layerPaints_ = paintAt_ ? static_cast<size_t>(paintAt_ - hidden_->paints.get()) : 0;
+        hidden_->layers = true;
+    } else if (ocHiddenDepth_ != 0 && depth == 0) {
+        page_.shapes.resize(layerShapes_), page_.rulings.resize(layerRulings_);
+        page_.images.resize(layerImages_), page_.inlineImages.resize(layerInlineImages_);
+        if (paintAt_) paintAt_ = hidden_->paints.get() + layerPaints_;
+    }
+    ocHiddenDepth_ = depth;
+    dirty_ |= kDirtyColour;
+}
+
+void Interpreter::BeginLayer(std::string_view tag, const PdfValue& properties, const PdfValue& resources) {
+    // Its group or membership dictionary is named in /Properties: a content stream holds no
+    // references.
+    if (tag != "OC" || !properties.IsName()) return;
+    const PdfValue* group = doc_.Get(resources, "Properties").Find(properties.Name());
+    if (!group || oc_->Visible(doc_, *group)) return;
+    marked_.back().kind |= kMarkedLayer;
+    SetLayerDepth(ocHiddenDepth_ + 1);
+}
+
 uint8_t Interpreter::MarkStream() {
     if (formStack_.empty()) return 0;
     // A form that is no indirect object cannot be named by a marked-content reference.
@@ -1587,7 +1647,10 @@ void Interpreter::EndMarked() {
     marked_.pop_back();
     mcid_ = mc.previousMcid;
     mcStream_ = mc.previousStream;
-    if (mc.artifact && artifactDepth_ > 0) artifactDepth_--;
+    if (mc.kind) {
+        if ((mc.kind & kMarkedArtifact) && artifactDepth_ > 0) artifactDepth_--;
+        if ((mc.kind & kMarkedLayer) && ocHiddenDepth_ > 0) SetLayerDepth(ocHiddenDepth_ - 1);
+    }
     if (!mc.hasActualText) return;
     // ActualText replaces the enclosed glyphs (§14.9.4): the first visible one carries the text and
     // the union of their boxes; the others leave the text.
@@ -2282,6 +2345,11 @@ void Interpreter::ReadMarkup(const PdfValue& annot, MarkupKind kind) {
 bool Interpreter::DrawAnnotation(const PdfValue& annot, uint32_t object, bool widget) {
     // What a viewer shows on screen: not Hidden (flag bit 2) or NoView (bit 6) annotations (§12.5.3).
     if (doc_.Get(annot, "F").Int() & (2 | 32)) return true;
+    // Nor one in optional content that is off.
+    if (oc_) {
+        const PdfValue* oc = annot.Find("OC");
+        if (oc && !oc_->Visible(doc_, *oc)) return true;
+    }
     PdfRect rect;
     if (!doc_.Rect(doc_.Get(annot, "Rect"), rect) || !(rect.Width() > 0) || !(rect.Height() > 0)) return true;
     if (annotationsDrawn_ >= kMaxAnnotationsPerPage) {
@@ -2636,10 +2704,11 @@ void AppendTextString(std::string_view bytes, std::string& out) {
 }
 
 void InterpretPage(const Document& document, Text::FontCache& fonts, int index, AnnotationMode annotations,
-                   std::vector<PageLink>* links, PageData& page, PageStats& stats, HiddenTextMode hidden) {
+                   std::vector<PageLink>* links, PageData& page, PageStats& stats, HiddenTextMode hidden,
+                   const OptionalContent* oc) {
     page.Clear();
     page.number = index + 1;
-    Interpreter interpreter(document, fonts, page, stats, hidden);
+    Interpreter interpreter(document, fonts, page, stats, hidden, oc);
     interpreter.Run(index, annotations, links);
 }
 
