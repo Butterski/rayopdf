@@ -2,6 +2,7 @@
 #include "layout/ocr_paint.h"
 
 #include "image/image.h"
+#include "layout/colour.h"
 #include "pdf/content_lexer.h"
 
 #include <algorithm>
@@ -24,43 +25,6 @@ struct State {
     uint8_t fillAlpha = 255, strokeAlpha = 255;  // /ca and /CA as opacities
     int32_t clip[4] = {0, 0, 0, 0};              // canvas pixels x0, y0, x1, y1 (exclusive)
 };
-
-uint8_t Luminance(double r, double g, double b) {
-    const double v = (77 * r + 150 * g + 29 * b) / 256 * 255;
-    return static_cast<uint8_t>(v <= 0 ? 0 : v >= 255 ? 255 : v + 0.5);
-}
-
-// The colour of `n` operands of a colour space with `components` components (1 gray, 3 RGB, 4
-// CMYK; a separation's tint darkens).
-uint8_t ColourOf(const double* v, int n, int components, bool separation) {
-    const auto unit = [](double x) { return x < 0 ? 0.0 : x > 1 ? 1.0 : x; };
-    if (separation && n >= 1) return Luminance(1 - unit(v[0]), 1 - unit(v[0]), 1 - unit(v[0]));
-    if (components == 3 && n >= 3) return Luminance(unit(v[0]), unit(v[1]), unit(v[2]));
-    if (components == 4 && n >= 4) {
-        const double k = unit(v[3]);
-        return Luminance((1 - unit(v[0])) * (1 - k), (1 - unit(v[1])) * (1 - k), (1 - unit(v[2])) * (1 - k));
-    }
-    if (n >= 1) return Luminance(unit(v[0]), unit(v[0]), unit(v[0]));
-    return 0;
-}
-
-// The same colour as red, green and blue bytes.
-void RgbOf(const double* v, int n, int components, bool separation, uint8_t out[3]) {
-    const auto unit = [](double x) { return x < 0 ? 0.0 : x > 1 ? 1.0 : x; };
-    const auto byte = [](double x) { return static_cast<uint8_t>(x * 255 + 0.5); };
-    double r = 0, g = 0, b = 0;
-    if (separation && n >= 1) {
-        r = g = b = 1 - unit(v[0]);
-    } else if (components == 3 && n >= 3) {
-        r = unit(v[0]), g = unit(v[1]), b = unit(v[2]);
-    } else if (components == 4 && n >= 4) {
-        const double k = unit(v[3]);
-        r = (1 - unit(v[0])) * (1 - k), g = (1 - unit(v[1])) * (1 - k), b = (1 - unit(v[2])) * (1 - k);
-    } else if (n >= 1) {
-        r = g = b = unit(v[0]);
-    }
-    out[0] = byte(r), out[1] = byte(g), out[2] = byte(b);
-}
 
 uint8_t Opacity(double alpha) {
     return static_cast<uint8_t>(alpha <= 0 ? 0 : alpha >= 1 ? 255 : alpha * 255 + 0.5);
@@ -120,25 +84,11 @@ private:
     }
 
     void SetColourSpace(const PdfValue& resources, std::string_view name, bool fill) {
-        int components = 1;
-        bool separation = false;
-        if (name == "DeviceRGB" || name == "RGB" || name == "CalRGB") components = 3;
-        else if (name == "DeviceCMYK" || name == "CMYK") components = 4;
-        else if (name != "DeviceGray" && name != "G" && name != "CalGray" && name != "Pattern") {
-            const PdfValue& space = doc_.Get(doc_.Get(resources, "ColorSpace"), name);
-            const PdfSpan<PdfValue> items = space.Array();
-            const std::string_view family = items.size() > 0 ? doc_.Resolve(items[0]).Name() : space.Name();
-            if (family == "ICCBased" && items.size() > 1) {
-                const int64_t n = doc_.Get(items[1], "N").Int(1);
-                components = n == 3 || n == 4 ? static_cast<int>(n) : 1;
-            } else if (family == "DeviceRGB" || family == "CalRGB" || family == "Lab") {
-                components = 3;
-            } else if (family == "DeviceCMYK") {
-                components = 4;
-            } else if (family == "Separation" || family == "DeviceN") {
-                separation = true;
-            }
-        }
+        const ColourFamily family = ClassifyColourSpace(doc_, resources, name);
+        const bool separation = family == ColourFamily::Separation;
+        const int components = family == ColourFamily::Rgb || family == ColourFamily::Lab ? 3
+                               : family == ColourFamily::Cmyk                             ? 4
+                                                                                          : 1;
         if (fill) {
             gs_.fillComponents = static_cast<uint8_t>(components), gs_.fillSeparation = separation;
             gs_.fill = separation ? 255 : 0;  // initial colour: tint 0, or black
