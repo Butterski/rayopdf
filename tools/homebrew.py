@@ -46,12 +46,12 @@ def description():
 
 
 def formula(version, sums):
-    """The formula's text."""
+    """The formula's text. The URLs name the version, from which Homebrew reads it (`brew audit
+    --strict` refuses a `version` line that repeats it)."""
     lines = [
         "class Rayopdf < Formula",
         f"  desc {json.dumps(description())}",
         f'  homepage "{REPOSITORY}"',
-        f'  version "{version}"',
         '  license "Apache-2.0"',
         "",
     ]
@@ -63,7 +63,7 @@ def formula(version, sums):
             name = f"rayopdf-{version}-{platform}.tar.gz"
             lines += [
                 f"    {cpu} do",
-                f'      url "{REPOSITORY}/releases/download/v#{{version}}/rayopdf-#{{version}}-{platform}.tar.gz"',
+                f'      url "{REPOSITORY}/releases/download/v{version}/{name}"',
                 f'      sha256 "{sums[name]}"',
                 "    end",
             ]
