@@ -192,8 +192,10 @@ wheels `rayopdf-$V-py3-none-manylinux_2_28_x86_64.whl`, `…-manylinux_2_28_aarc
 `…-macosx_11_0_arm64.whl`, `…-macosx_10_15_x86_64.whl` and `…-win_amd64.whl`
 (`tools/build_wheel.py`: the package with `librayopdf.so`, `librayopdf.dylib` or `rayopdf.dll`)
 and the npm package `rayopdf-$V.tgz` (the WebAssembly module). After the release is published,
-the five wheels go to PyPI by hand (`twine upload`; their description is
-`tools/package.py`'s README excerpt, whose links and images point at the tag), and the user
+the user runs the PyPI workflow, `gh workflow run pypi.yml -f tag=v$V`: it checks the five wheels
+against `SHA256SUMS` and uploads them through PyPI's trusted publishing, whose publisher names
+this repository, the workflow `pypi.yml` and the environment `pypi` (the wheels' description is
+`tools/package.py`'s README excerpt, whose links and images point at the tag). The user also
 publishes the npm package with 2FA: `npm publish ./rayopdf-$V.tgz --access public`. The Release workflow's `container` job builds the image of
 `packaging/container/Dockerfile` from the Linux archive, checks that it prints its version and
 converts a one-page PDF, and pushes it as `ghcr.io/butterski/rayopdf:$V` and `:latest`.

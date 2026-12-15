@@ -642,9 +642,10 @@ and `example.cpp`. The Python wheels `rayopdf-VERSION-py3-none-manylinux_2_28_x8
 `…-manylinux_2_28_aarch64.whl`, `…-macosx_11_0_arm64.whl`, `…-macosx_10_15_x86_64.whl` and
 `…-win_amd64.whl` (`tools/build_wheel.py`, reproducible: sorted entries, one fixed time, RECORD
 with SHA-256) hold the package with the shared library and the core
-archives' documents; they are attached to the release and uploaded to PyPI by hand once it is
-published. The npm package `rayopdf-VERSION.tgz` (npm pack's layout under `package/`, fixed
-times) is attached to the release only. The container
+archives' documents; they are attached to the release and, once it is published, uploaded to PyPI
+by the PyPI workflow (`.github/workflows/pypi.yml`, run by hand, trusted publishing). The npm
+package `rayopdf-VERSION.tgz` (npm pack's layout under `package/`, fixed times) is attached to the
+release and published to npm by hand. The container
 image `ghcr.io/butterski/rayopdf:VERSION` (`packaging/container/Dockerfile`, built by the
 Release workflow from the Linux archive) holds the static binary alone on an empty base, run as
 user 65532 in `/w`.

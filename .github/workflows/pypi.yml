@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+# Uploads the five Python wheels of a published release to PyPI through trusted publishing, with no
+# stored token: PyPI's publisher for the project rayopdf names this repository, this file
+# (pypi.yml) and the environment pypi. Run it by hand once the release is published and CI passed
+# on its tag: `gh workflow run pypi.yml -f tag=v<VERSION>`. It builds nothing: it downloads the
+# wheels from the release, checks them against the release's SHA256SUMS and uploads them.
+name: PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The published release whose wheels go to PyPI (v<VERSION>)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pypi-${{ inputs.tag }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  upload:
+    name: Upload the wheels of ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/rayopdf/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: The tag names a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag $TAG is not v<VERSION>"
+            exit 1
+          fi
+          draft="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [ "$draft" != false ]; then
+            echo "::error::release $TAG is not published"
+            exit 1
+          fi
+      - name: Download the wheels and check them against SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir dist
+          cd dist
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" \
+              --pattern "rayopdf-${TAG#v}-py3-none-*.whl" --pattern SHA256SUMS
+          grep -E "  rayopdf-${TAG#v}-py3-none-[a-z0-9_]+\.whl\$" SHA256SUMS > wheels.sha256
+          wheels=(*.whl)
+          if [ "$(wc -l < wheels.sha256)" -ne 5 ] || [ "${#wheels[@]}" -ne 5 ]; then
+            echo "::error::expected five wheels in the release and in its SHA256SUMS"
+            exit 1
+          fi
+          sha256sum --check --strict wheels.sha256
+          rm SHA256SUMS wheels.sha256
+      - name: Upload to PyPI
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: dist/
