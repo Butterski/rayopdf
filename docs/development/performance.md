@@ -2038,6 +2038,98 @@ faults median 132 → 131; the 27 multi-page documents +0.44 % on one worker (A/
 - **The paint store grown with `realloc`**, to spare `--batch` the copies of a growing store (445 K
   instructions on odl): no change, glibc copies the heap block.
 
+## Thirtieth round: the static build is profile-guided (2026-12-16)
+
+The release's Linux x64 binary (`--config static`) is now built with GCC's profile feedback, and
+the build is reproducible: GitHub's runner and this machine make the same bytes from one commit.
+The tenth round had the three stages (`551d3a6`, reverted in `6da39ca`) but not that: the binary
+GitHub built from them was 14 % slower fresh than the one built here. A temporary workflow that
+built both the plain and the profile-guided binary on GitHub's runner and kept the profile found
+two causes.
+
+- **The image moved.** `rayopdf-build:2` installed Ubuntu's packages of the day it was built: the
+  runner's copy had GCC 13.3.0-6ubuntu2~24.04.2, glibc 2.39-0ubuntu8.13 and binutils
+  2.42-4ubuntu2.12, this machine's (built 2026-11-06) GCC ~24.04.1, glibc 0ubuntu8.9 and binutils
+  4ubuntu2.10, and even the plain binaries differed. `rayopdf-build:3` takes its base image by
+  digest and every package from Ubuntu's snapshot of 2026-12-16; the runner and this machine then
+  built the plain binary into the same bytes.
+- **The training's work depended on the file system.** One `--batch` over the corpus folder sorts
+  the names the folder lists, and the comparisons `std::sort` makes depend on the order the file
+  system returns them in (ext4's hash order differs from one file system to the next). Those
+  counters are `main.cpp`'s, and with them the binary differed while `librayopdf.a` did not. The
+  training runs one `--batch` process a PDF now, in name order, which also counts each document's
+  start-up as a fresh `--convert` runs it.
+
+The rest of what a training run could take from its machine or checkout is held fixed: one thread
+(`--workers=1`; `--batch` reads no pages in parallel), an empty environment, the paths (the
+binary, the PDFs and the outputs under `/tmp/pgo` of the container: the profile counts the lengths
+of the paths the program handles, in memcpy's common sizes and in branches on a name's length, and
+the landing worktree's `build/land-static` made other bytes than `build/static` before), and on
+x86-64 the kernels `CpuFeatures()` chooses (the build stops unless SSE4.2, AVX2, BMI2 and
+PCLMULQDQ are all there). The profile's bytes still change from run to run in the counters that
+gather addresses (GCC takes alignments from their low bits), its counts do not: builds here on
+twelve CPUs and on two, under two build directories, and on GitHub's runner (AMD EPYC 7763, four
+CPUs, kernel 7.0.0-1020-azure), gave the same binary.
+
+The corpus (`tools/pgo_corpus.py`: 300 PDFs, 620 pages, 8.6 MB, written at build time, never
+committed, its bytes pinned by SHA-256) was rewritten after a coverage comparison. gcov over the
+tenth round's corpus and over a development sample (every third READoc dev PDF and every fiftieth
+DocLayNet dev page, 229 documents) put 4.7 % of the sample's line executions on lines the
+training never ran, 2.7 % of them inside functions it did run, which `-fprofile-use` treats as
+cold. The generator now writes the files of five kinds of producer (standard-14 fonts; TeX's
+embedded Type 1 fonts with built-in encodings, ligatures, composed accents and math fonts; office
+suites' Type 0 fonts with ToUnicode maps, symbolic TrueType bullets and tagged structure; CFF
+fonts placed line by line; browsers' words placed one by one), with charts, diagrams, scanned
+pages and the content operators those use, and the share fell to 0.41 % (0.28 % inside trained
+functions). The training takes the option sets of CI's output hashes in turn (default,
+`--images=none`, `--format=json`, `--math=latex`). The decryption and the decoders of scanned
+images (JPEG 2000, JBIG2, CCITT, JPEG), which no generated file reaches, keep the plain build's
+code (`PGO_UNTRAINED` in `tools/dev.py`, CMake's `RAYOPDF_NO_PROFILE`): untrained, `-fprofile-use`
+still unrolls and lays them out unlike `-O2`, and JPEG 2000 pages were 8.9 % slower.
+
+|Commit|Change|
+|---|---|
+|`d975bec` perf(build): the static build is profile-guided, the same bytes on every machine|`rayopdf-build:3` (base image by digest, packages from Ubuntu's snapshot of 2026-12-16) and the measuring image `rayopdf-perf:2` built from it; `--config static` in three stages (`tools/dev.py`'s `pgo_build`), `--config static-plain` without the profile, the corpus generator, the untrained sources|
+|`abad0a3` perf: placement for the profile-guided build|`src/hot.ld` and `src/hot_data.ld` regenerated over the release and the profile-guided build: 1,969 code sections (GCC names hot and cold functions `.text.hot.*` and `.text.unlikely.*`)|
+|`fdb2afa` perf(build): the training in fixed paths|The instrumented binary, the corpus and the outputs under `/tmp/pgo`, so that two build directories give the same bytes|
+
+Instructions (`instr.sh`: `--batch --workers=1`, images off, user instructions), the plain build
+against the profile-guided one of the same commit in `rayopdf-build:3`: odl −2.94 %, heavy10
+−2.18 %, syn6 −3.84 %, SafeDocs −2.91 %, `multi_column` −3.43 %, `table_tests` −3.16 %,
+`arxiv_math` in LaTeX mode −2.81 %. Output byte-identical: G-bytes over 5,886 documents in ten
+option sets (58,860 comparisons, 0 differ). Binary 4,714,152 → 4,902,576 bytes. Times of
+`fdb2afa`'s binary, three fresh copies of each (CPU 3, 2026-12-16 17:20 to 17:34 UTC, load
+average 2.3 falling to 1.7):
+
+|Measure|Plain|Profile-guided|Change|A/A bound|
+|---|---|---|---|---|
+|warm odl, pages/s (median of three runs)|2,198|2,276|+3.56 %|0.12 %|
+|fresh odl, ms (median of 12 rotated rounds)|0.900|0.889|−1.39 %|1.88 %|
+|fresh odl, page faults (median)|131|132|+1||
+|27 documents of 4 to 39 pages, one worker, ms|195.2|189.5|−2.91 %|0.13 %|
+|the same on four workers, ms|133.5|130.0|−2.62 %|0.68 %|
+|40 JPEG 2000 documents, images written, pages/s|8.6|8.5|−0.35 %|0.02 %|
+
+The build before `fdb2afa`, whose instructions are within 0.01 % of it, measured +4.33 % warm,
+−1.79 % fresh, −3.25 % and −2.14 % on the multi-page documents and −0.83 % on JPEG 2000 pages
+(16:46 to 17:00 UTC): where the code lies moves a warm time by that much. The JPEG 2000 pages'
+decoder is the plain build's code; what moved is its placement (tier-1's passes within 1 % of
+their plain cycles, the wavelet's `Lift53` 3.7 % up, the PNG writer's `CompressBlock` 3.2 %
+down).
+
+### Tried and rejected (2026-12-16)
+
+- **The tenth round's corpus** (standard-14 fonts only) with the reproducible stages, against the
+  plain build in `rayopdf-build:2`: odl −1.89 %, heavy10 −0.08 %, syn6 −3.18 %, SafeDocs
+  −2.03 %, `multi_column` −2.59 %, `table_tests` −2.25 %, `arxiv_math` −0.87 %; the new corpus
+  gains about a point more on every group.
+- **The decoders under the profile**, untrained: instructions about 0.2 % to 0.4 % lower on odl,
+  heavy10 and SafeDocs, but JPEG 2000 pages 8.9 % slower (tier-1's significance pass 12 % and its
+  refinement pass 22 % more cycles).
+- **One `--batch` over the corpus folder:** a different binary on GitHub's runner (above).
+- **The profile's hash as the check that two trainings agree:** its address counters change it on
+  every run; the binary's bytes are the check.
+
 ## Open candidates (measured, not done)
 
 - **Hidden text:** after the twenty-ninth round the Fills' scan of every glyph before the last
@@ -2082,10 +2174,16 @@ faults median 132 → 131; the 27 multi-page documents +0.44 % on one worker (A/
 - **JPEG 2000:** registers for the significance and cleanup passes; a row-streaming vertical
   wavelet pass; ICT and RGB interleave per row. JPEG, JPEG 2000, CCITT and JBIG2 decoded a row or
   band at a time for bounded RSS.
-- **Profile-guided builds:** +2.0 % warm and -2.0 % fresh when the profile is trained on the
-  machine that builds and times the binary, but the same three stages on GitHub's runner made a
-  slower binary (tenth round, Tried and rejected): the training must give the same profile on any
-  machine first, and reach the image decoders (JPEG 2000 pages were 4 % slower).
+- **The profile's reach:** the training is single-threaded, so the font cache that page threads
+  share (`--workers` above one, and `--convert`'s default for a document of several pages) runs
+  its slow path untrained (`Font::NextSlow`, `NextSimple`); a training with threads would need
+  counts that no scheduling moves. Of a development sample's line executions 0.41 % fall on lines
+  the training never runs (thirtieth round), the largest share in sparse ToUnicode maps (CIDs far
+  apart: `ToUnicodeMap::Find`'s binary search) and the figure detector's strokes over a dense grid
+  (`FindStrokes`' counting pass). The decryption and the scanned-image decoders have no profile:
+  training them needs encrypted files and JPEG, JPEG 2000, JBIG2 and CCITT images the generator
+  can write. The Linux arm64, Windows and macOS binaries are built without a profile (their
+  training would run under qemu-user, Wine or on the macOS runners).
 
 ## Rerunning
 
