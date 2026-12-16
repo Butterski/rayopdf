@@ -59,6 +59,11 @@ constexpr uint32_t kHiddenScanSteps = 64;
 
 enum class PaintKind : uint8_t { Fill, Other };
 
+// A box on the upright page, in points.
+struct HiddenBox {
+    float x0, y0, x1, y1;
+};
+
 // One paint of the page: its box within the clip, what it is painted under (the glyphs from
 // glyphMark on are drawn after it) and a Fill's colour (0xRRGGBB).
 struct PaintRecord {
@@ -95,8 +100,10 @@ struct HiddenScratch {
     // its width on the page for glyphs turned 1 or 3 (infinity while the page has none).
     float coreHeight = std::numeric_limits<float>::infinity();
     float coreWidth = std::numeric_limits<float>::infinity();
-    // MarkHiddenText's working storage.
-    std::vector<uint32_t> candidates, cellStart, cells, glyphHead, glyphNext;
+    // MarkHiddenText's working storage; `cores`: the core of each glyph in the Fills' grid;
+    // `cellCover` and `cellNear`: per cell, the marks of the Fills over it.
+    std::vector<uint32_t> candidates, cellStart, cells, glyphHead, glyphNext, cellCover, cellNear;
+    std::vector<HiddenBox> cores;
     std::vector<std::pair<uint32_t, uint32_t>> colours;
     std::vector<std::pair<uint32_t, HiddenReason>> hidden;
 

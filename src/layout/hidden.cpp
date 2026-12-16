@@ -16,9 +16,7 @@ constexpr uint16_t kUntested = kGlyphDropped | kGlyphClipped | kGlyphInvisible |
 constexpr uint32_t kCells = kHiddenGridSide * kHiddenGridSide;
 constexpr uint32_t kNone = UINT32_MAX;
 
-struct Rect {
-    float x0, y0, x1, y1;
-};
+using Rect = HiddenBox;
 
 bool Near(uint32_t a, uint32_t b) {
     for (int shift = 0; shift < 24; shift += 8) {
@@ -44,9 +42,8 @@ uint32_t Cell(float v, float scale) {
     return static_cast<uint32_t>(c);
 }
 
-// A tested glyph's box and core on the upright page; false for a glyph that is not tested.
-bool BoxAndCore(const Glyph& g, Rect& box, Rect& core) {
-    if ((g.flags & kUntested) || !(g.size >= 1.0f)) return false;
+// A glyph's box and core on the upright page; false when the box is not finite.
+bool BoxCore(const Glyph& g, Rect& box, Rect& core) {
     const float w = g.u1 - g.u0, h = g.vt - g.vb;
     box = Rect{g.u0, g.vb, g.u1, g.vt};
     core = Rect{g.u0 + 0.1f * w, g.vb + 0.2f * h, g.u1 - 0.1f * w, g.vt - 0.2f * h};
@@ -55,6 +52,12 @@ bool BoxAndCore(const Glyph& g, Rect& box, Rect& core) {
         RectFromFrame(g.dir, core.x0, core.y0, core.x1, core.y1);
     }
     return box.x0 <= box.x1 && box.y0 <= box.y1;  // finite
+}
+
+// A tested glyph's box and core on the upright page; false for a glyph that is not tested.
+bool BoxAndCore(const Glyph& g, Rect& box, Rect& core) {
+    if ((g.flags & kUntested) || !(g.size >= 1.0f)) return false;
+    return BoxCore(g, box, core);
 }
 
 // The grid of the records: each cell lists the records whose cell ranges include it, in paint
@@ -383,25 +386,46 @@ void MarkHiddenText(PageData& page, HiddenScratch& s) {
             const PaintRecord& r = paints[entry & ~kNearFill];
             u.x0 = std::min(u.x0, r.x0), u.y0 = std::min(u.y0, r.y0), u.x1 = std::max(u.x1, r.x1), u.y1 = std::max(u.y1, r.y1);
         }
-        // The grid starts empty (every cell kNone) and is left so: the cells the union spans are
-        // the only ones a glyph enters.
+        // Per cell of the grid, what a glyph with its centre there must be to be dropped by a Fill
+        // over the cell: below the latest mark of a covering Fill (`cover`, 0 for none), or from
+        // the earliest mark of a near Fill (`nearFrom`, kNone for none) up to nearEnd. Other glyphs
+        // stay out of the grid: no Fill can drop them. Both start empty and are left so.
+        std::vector<uint32_t>& cover = s.cellCover;
+        std::vector<uint32_t>& nearFrom = s.cellNear;
+        if (cover.size() != kCells) cover.assign(kCells, 0), nearFrom.assign(kCells, kNone);
+        for (uint32_t entry : fills) {
+            const PaintRecord& f = paints[entry & ~kNearFill];
+            const bool near = (entry & kNearFill) != 0;
+            const uint32_t cx0 = Cell(f.x0, sx), cx1 = Cell(f.x1, sx), cy0 = Cell(f.y0, sy), cy1 = Cell(f.y1, sy);
+            for (uint32_t y = cy0; y <= cy1; ++y) {
+                for (uint32_t x = cx0; x <= cx1; ++x) {
+                    const uint32_t c = y * kHiddenGridSide + x;
+                    cover[c] = std::max(cover[c], f.glyphMark);
+                    if (near) nearFrom[c] = std::min(nearFrom[c], f.glyphMark);
+                }
+            }
+        }
+        // The grid starts empty (every cell kNone) and is left so. Each glyph in it has its core in
+        // `cores`, made NaN when a Fill drops the glyph, so that no Fill holds it again.
         std::vector<uint32_t>& head = s.glyphHead;  // the last glyph of a cell, kNone for none
         std::vector<uint32_t>& next = s.glyphNext;  // the glyph before in its cell
+        std::vector<Rect>& cores = s.cores;
         if (head.size() != kCells) head.assign(kCells, kNone);
         if (next.size() < glyphEnd) next.resize(glyphEnd);
+        if (cores.size() < glyphEnd) cores.resize(glyphEnd);
         for (uint32_t i = 0; i < glyphEnd; ++i) {
             const Glyph& g = page.glyphs[i];
-            float cx, cy;
-            if (RAYOPDF_LIKELY(g.dir == 0)) {
-                // A box that misses the union has its centre outside it.
-                if (g.u1 < u.x0 || g.u0 > u.x1 || g.vt < u.y0 || g.vb > u.y1) continue;
-                cx = (g.u0 + g.u1) / 2, cy = (g.vb + g.vt) / 2;
-            } else {
-                FromFrame(g.dir, (g.u0 + g.u1) / 2, (g.vb + g.vt) / 2, cx, cy);
-            }
-            if (!(cx >= u.x0 && cx <= u.x1 && cy >= u.y0 && cy <= u.y1)) continue;
             if ((g.flags & kUntested) || !(g.size >= 1.0f)) continue;
+            float cx, cy;
+            if (RAYOPDF_LIKELY(g.dir == 0))
+                cx = (g.u0 + g.u1) / 2, cy = (g.vb + g.vt) / 2;
+            else
+                FromFrame(g.dir, (g.u0 + g.u1) / 2, (g.vb + g.vt) / 2, cx, cy);
+            if (!(cx >= u.x0 && cx <= u.x1 && cy >= u.y0 && cy <= u.y1)) continue;
             const uint32_t cell = Cell(cy, sy) * kHiddenGridSide + Cell(cx, sx);
+            if (i >= cover[cell] && (i < nearFrom[cell] || i >= nearEnd)) continue;
+            Rect box;
+            if (!BoxCore(g, box, cores[i])) continue;
             next[i] = head[cell];
             head[cell] = i;
         }
@@ -412,40 +436,43 @@ void MarkHiddenText(PageData& page, HiddenScratch& s) {
                                        segments.begin()) -
                    1;
         };
+        const auto drop = [&](uint32_t i, HiddenReason reason) {
+            page.glyphs[i].flags |= kGlyphDropped;
+            cores[i].x0 = std::numeric_limits<float>::quiet_NaN();
+            hidden.emplace_back(i, reason);
+        };
         for (uint32_t entry : fills) {
             const PaintRecord& f = paints[entry & ~kNearFill];
-            const bool covers = f.glyphMark > 0, colour = (entry & kNearFill) != 0;
+            // The glyphs the Fill may drop: those painted before it (it covers them) and, near in
+            // colour, those painted after it up to nearEnd.
+            const uint32_t mark = f.glyphMark, colourEnd = (entry & kNearFill) != 0 ? nearEnd : 0;
             const uint32_t cx0 = Cell(f.x0, sx), cx1 = Cell(f.x1, sx), cy0 = Cell(f.y0, sy), cy1 = Cell(f.y1, sy);
             for (uint32_t y = cy0; y <= cy1 && !failed; ++y) {
                 for (uint32_t x = cx0; x <= cx1 && !failed; ++x) {
                     for (uint32_t i = head[y * kHiddenGridSide + x]; i != kNone; i = next[i]) {
-                        Glyph& g = page.glyphs[i];
-                        if (g.flags & kGlyphDropped) continue;  // hidden already
-                        Rect box, core;
-                        if (!BoxAndCore(g, box, core) || !Holds(f, core)) continue;
-                        if (i < f.glyphMark) {
-                            if (!covers) continue;
+                        if ((i >= mark && i >= colourEnd) || !Holds(f, cores[i])) continue;
+                        const Glyph& g = page.glyphs[i];
+                        const ColourSegment& segment = segments[segmentOf(i)];
+                        if (i < mark) {
                             // Background first: a covered glyph matching its background counts so.
-                            const ColourSegment& segment = segments[segmentOf(i)];
                             const bool background = segment.test && i < s.paintCappedAt && !type3(g) &&
                                                     !Near(segment.rgb, kWhite) &&
-                                                    onBackground(beforeOf(i), segment.rgb, box, core);
-                            g.flags |= kGlyphDropped;
-                            hidden.emplace_back(i, background ? HiddenReason::Background : HiddenReason::Covered);
-                        } else if (colour && i < nearEnd) {
-                            const ColourSegment& segment = segments[segmentOf(i)];
-                            if (!segment.test || i >= s.paintCappedAt || type3(g) || Near(segment.rgb, kWhite) ||
-                                !Near(segment.rgb, f.rgb) || !onBackground(beforeOf(i), segment.rgb, box, core))
-                                continue;
-                            g.flags |= kGlyphDropped;
-                            hidden.emplace_back(i, HiddenReason::Background);
+                                                    onBackground(beforeOf(i), segment.rgb, BoxOf(g), cores[i]);
+                            drop(i, background ? HiddenReason::Background : HiddenReason::Covered);
+                        } else if (segment.test && i < s.paintCappedAt && !type3(g) && !Near(segment.rgb, kWhite) &&
+                                   Near(segment.rgb, f.rgb) && onBackground(beforeOf(i), segment.rgb, BoxOf(g), cores[i])) {
+                            drop(i, HiddenReason::Background);
                         }
                     }
                 }
             }
         }
-        for (uint32_t y = Cell(u.y0, sy), y1 = Cell(u.y1, sy); y <= y1; ++y)
-            std::fill_n(head.begin() + y * kHiddenGridSide + Cell(u.x0, sx), Cell(u.x1, sx) - Cell(u.x0, sx) + 1, kNone);
+        for (uint32_t y = Cell(u.y0, sy), y1 = Cell(u.y1, sy); y <= y1; ++y) {
+            const uint32_t first = y * kHiddenGridSide + Cell(u.x0, sx), n = Cell(u.x1, sx) - Cell(u.x0, sx) + 1;
+            std::fill_n(head.begin() + first, n, kNone);
+            std::fill_n(cover.begin() + first, n, 0);
+            std::fill_n(nearFrom.begin() + first, n, kNone);
+        }
     }
     // A hidden glyph with a visible twin stays: its text shows (KeepTwins).
     if (!hidden.empty()) KeepTwins(page, count, hidden, s);
