@@ -154,6 +154,16 @@ if(TARGET rayopdf_api)
     target_include_directories(rayopdf_api PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 endif()
 
+# Sources a profile-guided build compiles without its profile (tools/dev.py's PGO_UNTRAINED: code
+# its training corpus does not reach). With -fprofile-use GCC still unrolls, peels and lays out a
+# function the training never ran unlike -O2, even with -fprofile-partial-training (JPEG 2000 pages
+# 9 % slower); -fno-profile-use after it gives these files the plain build's code.
+set(RAYOPDF_NO_PROFILE "" CACHE STRING "sources, relative to the repository, a profile-guided build leaves without its profile")
+foreach(source ${RAYOPDF_NO_PROFILE})
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/${source}" PROPERTIES
+        COMPILE_OPTIONS "-fno-profile-generate;-fno-profile-use")
+endforeach()
+
 # The C ABI (include/rayopdf/rayopdf_c.h, src/api/c/), outside the api module's folder: an object
 # library that test_api_c and the shared library link, never the command line.
 if(TARGET rayopdf_api)

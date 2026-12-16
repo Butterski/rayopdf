@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Cross image of RayoPDF: GCC 13.3 for Linux aarch64 (the same GCC release as rayopdf-build:2's)
+# Cross image of RayoPDF: GCC 13.3 for Linux aarch64 (the same GCC release as rayopdf-build:3's)
 # with glibc 2.39's aarch64 development files, qemu-user to run what it builds, and Clang 18 with
 # libc++ for the x86-64 `libcxx` config (the C++ library of macOS and of the WebAssembly build,
 # on Linux). The base is pinned by digest and every package by version; a version the Ubuntu

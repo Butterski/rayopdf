@@ -42,7 +42,7 @@ jobs:
             echo "No commit since the last nightly run: nothing to test."
             echo "SKIP=true" >> "$GITHUB_ENV"
           fi
-      - name: Image rayopdf-build:2
+      - name: Image rayopdf-build:3
         if: env.SKIP != 'true'
         uses: ./.github/actions/build-image
       - name: Release build without compiler warnings
@@ -101,7 +101,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Image rayopdf-build:2
+      - name: Image rayopdf-build:3
         uses: ./.github/actions/build-image
       - name: Release build without compiler warnings
         run: |

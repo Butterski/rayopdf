@@ -67,7 +67,7 @@ the same folder again, so that it unpacks over the add-on; the add-on loads them
 Build the binaries first:
   python3 tools/dev.py build --config static
   python3 tools/dev.py build --config arm64                           # in rayopdf-cross:1
-  python3 tools/dev.py --image rayopdf-build:2 build --config windows
+  python3 tools/dev.py --image rayopdf-build:3 build --config windows
   python3 tools/dev.py build --config macos --dir macos-arm64         # on an arm64 Mac (macos-x64 on an Intel Mac)
   python3 tools/dev.py build --config macos-lib --dir macos-arm64-lib --target rayopdf_c
   python3 tools/dev.py build --config wheel                           # in rayopdf-wheel:1

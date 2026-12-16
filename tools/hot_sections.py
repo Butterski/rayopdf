@@ -21,7 +21,7 @@ Apache-2.0, same author):
 
   python3 tools/dev.py build --config release
   python3 tools/dev.py build --config static
-  python3 tools/dev.py --image rayopdf-perf:1 run --mount benchmark-output:/src/benchmark-output:ro -- \\
+  python3 tools/dev.py --image rayopdf-perf:2 run --mount benchmark-output:/src/benchmark-output:ro -- \\
       python3 tools/hot_sections.py --build-dir build/release --build-dir build/static --jobs 3
 
 For each build directory the script relinks rayopdf from its objects with a link map and without
@@ -46,7 +46,7 @@ objects are named with their file.
 Documents: from the evaluation harness's corpus (--corpus, default benchmark-output/eval, made by
 tools/eval.py): every odl-bench PDF and four synthetic fixtures of eight producers, or those given
 with --doc. Needs valgrind, ninja and the compiler the build directories were configured with (the
-rayopdf-perf:1 image has them); Python 3 standard library only.
+rayopdf-perf:2 image has them); Python 3 standard library only.
 """
 
 from __future__ import annotations

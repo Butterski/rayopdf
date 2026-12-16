@@ -11,7 +11,7 @@ Usage:
       zip and olmOCR-bench's old_scans and old_scans_math PDFs. Writes
       <root>/ocr-gate/safedocs-pages.jsonl and <root>/ocr-gate/old-scans-pages.jsonl.
   python3 tools/ocr_gate.py collect-rayopdf [--bin build/static/rayopdf] [--jobs 6]
-      Runs eval/census/rayopdf_pages.py in rayopdf-build:2 (--network none): the binary converts
+      Runs eval/census/rayopdf_pages.py in rayopdf-build:3 (--network none): the binary converts
       every census page alone (--pages=N-N --images=none) and each page is judged by the census's
       own broken-text-layer checks. Writes <root>/ocr-gate/rayopdf-pages.jsonl and
       <root>/ocr-gate/rayopdf-pages.meta.json (binary version and SHA-256).
@@ -48,7 +48,7 @@ _spec = importlib.util.spec_from_file_location("rayopdf_eval_harness", REPO / "t
 H = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(H)
 
-BUILD_IMAGE = "rayopdf-build:2"
+BUILD_IMAGE = "rayopdf-build:3"
 DEFAULT_BIN = REPO / "build" / "static" / "rayopdf"
 
 # Text-bearing image regions on digital pages (§6.2 R, third term). Without OCR the content of an

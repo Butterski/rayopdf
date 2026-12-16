@@ -26,7 +26,7 @@ The compilers live in a Docker image; nothing is installed on the host. Requirem
 Docker and Python 3.10 or newer.
 
 ```sh
-python3 tools/dev.py image                    # rayopdf-build:2, once
+python3 tools/dev.py image                    # rayopdf-build:3, once
 python3 tools/dev.py build                    # build/release/rayopdf
 python3 tools/dev.py test --config asan       # core tests and the CLI verifier, ASan + UBSan
 python3 tools/dev.py test --config tsan       # the same under ThreadSanitizer
@@ -40,6 +40,18 @@ python3 tools/dev.py test --config arm64      # the Linux arm64 build, its tests
 python3 tools/fuzz.py replay                  # every fuzz target over the committed regressions
 python3 tools/check_repo.py                   # the repository's rules that need no build
 ```
+
+The image is pinned: its base by digest and every package from one Ubuntu snapshot (the date in
+`docker/build.Dockerfile`), so one commit builds into the same bytes on every machine, GitHub's
+runners included. Moving the snapshot (a newer compiler or glibc) is a change of its own, with a
+new image tag.
+
+`--config static` builds the release's Linux x64 binary profile-guided, in three stages: rayopdf
+instrumented, the PDFs `tools/pgo_corpus.py` writes converted with it (one process a document,
+single-threaded, in name order, the option sets taken in turn), and the build that uses that
+profile. The corpus is generated, never committed, and its bytes are pinned (`DIGEST` in the
+script; a change to the generator pins its new digest in the same commit). `--config
+static-plain` is the same build without a profile.
 
 On a Mac the configs `macos` (the CLI, `librayopdf.a`, the core tests and the CLI verifier) and
 `macos-lib` (`librayopdf.dylib` and the Python package) run with the host's toolchain instead,
@@ -104,7 +116,7 @@ summary of the results is [docs/benchmarks.md](docs/benchmarks.md).
 binary of the commit before, `NEW` the changed one, both kept as files outside `build/`:
 
 ```sh
-docker build -f docker/perf.Dockerfile -t rayopdf-perf:1 docker       # the measuring image, once
+docker build -f docker/perf.Dockerfile -t rayopdf-perf:2 docker       # the measuring image, once
 E=benchmark-output/eval; O=$E/data/odl-bench/pdfs
 python3 tools/bench.py identical --a BASE --b NEW --input $E/corpus --input $O   # same output
 python3 tools/bench.py instr --bin base=BASE --bin new=NEW --doc DOC.pdf --opt=--images=none
@@ -119,8 +131,10 @@ python3 tools/bench.py tools --bin NEW --doc NAME=DOC.pdf               # agains
   whole corpus and for every `--workers` count, unless changing it is the purpose
   (`bench.py identical`: 0 differ).
 - Instruction counts decide (`bench.py instr`: callgrind per conversion, no fixture more than
-  0.3 % up); times (`warm`, `fresh`) are reported from one pinned, otherwise idle CPU, base and
-  candidate interleaved, with the line `bench.py` prints first: machine, CPU, date.
+  0.3 % up), counted on `--config static-plain` builds, where the code alone changes them (the
+  profile of `--config static` moves with every change); times (`warm`, `fresh`) are reported
+  from one pinned, otherwise idle CPU, base and candidate interleaved, with the line `bench.py`
+  prints first: machine, CPU, date.
 - One step is one commit with its numbers. An attempt that lost goes into performance.md's
   "Tried and rejected" with its numbers, so that it is not tried again blindly.
 - `src/hot.ld` and `src/hot_data.ld` are generated (`tools/hot_sections.py`); regenerate them after

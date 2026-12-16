@@ -44,7 +44,7 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME, but VERSION holds $version (expected v$version)"
             exit 1
           fi
-      - name: Image rayopdf-build:2
+      - name: Image rayopdf-build:3
         uses: ./.github/actions/build-image
       - name: Build rayopdf (linux-x64-static)
         run: python3 tools/dev.py build --config static

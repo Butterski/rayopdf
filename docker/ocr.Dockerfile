@@ -52,7 +52,7 @@ RUN python3 /opt/ocr/ocr_models.py --out /opt/ocr/models --pnnx /opt/pnnx-202610
  && rm -rf /tmp/models
 
 # ---- Sources ----
-FROM rayopdf-build:2 AS sources
+FROM rayopdf-build:3 AS sources
 RUN mkdir -p /src3 && cd /src3 && python3 - <<'EOF'
 import hashlib, io, urllib.request, zipfile
 url = "https://github.com/Tencent/ncnn/releases/download/20261020/ncnn-20261020-full-source.zip"
@@ -93,7 +93,7 @@ RUN set -e; \
     cp /src3/ncnn/LICENSE.txt /opt/ocr/ncnn/LICENSE.txt; rm -rf /tmp/ncnn-linux /tmp/ncnn-windows
 
 # ---- The image ----
-FROM rayopdf-build:2
+FROM rayopdf-build:3
 COPY --from=ncnn /opt/ocr/ncnn /opt/ocr/ncnn
 COPY --from=models /opt/ocr/models /opt/ocr/models
 COPY --from=models /opt/ka/pip-freeze.txt /opt/ocr/kannada-converter-pip-freeze.txt

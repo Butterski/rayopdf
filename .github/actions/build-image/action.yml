@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Build image
 description: >-
-  Build docker/build.Dockerfile as rayopdf-build:2, the image tools/dev.py runs every build in,
+  Build docker/build.Dockerfile as rayopdf-build:3, the image tools/dev.py runs every build in,
   for the runner's architecture, and load it into the runner's Docker. Its layers are kept in the
   GitHub Actions cache (scope rayopdf-build on x64, rayopdf-build-arm64 on arm64): a run on the
   default branch fills it, every other run reads it, and a changed Dockerfile rebuilds.
@@ -17,7 +17,7 @@ runs:
       with:
         context: docker
         file: docker/build.Dockerfile
-        tags: rayopdf-build:2
+        tags: rayopdf-build:3
         load: true
         provenance: false
         cache-from: type=gha,scope=rayopdf-build${{ runner.arch == 'ARM64' && '-arm64' || '' }}

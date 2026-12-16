@@ -12,7 +12,7 @@ joins a paragraph into one line where pdftotext writes one line per printed line
 junk-lines check (>= 10 % of lines) is stricter on RayoPDF's text; the per-check names are kept
 so that effect can be counted.
 
-Usage (inside rayopdf-build:2, --network none; tools/ocr_gate.py collect-rayopdf runs it):
+Usage (inside rayopdf-build:3, --network none; tools/ocr_gate.py collect-rayopdf runs it):
     python3 rayopdf_pages.py --bin /opt/tool/rayopdf --census /census/census.jsonl \
         --zips /data --out /out/rayopdf-pages.jsonl [--jobs 6] [--timeout 600]
 

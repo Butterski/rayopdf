@@ -17,7 +17,10 @@ Usage:
 
 Configs: release (GCC, -O2), debug (GCC, -O0 -g), asan (Clang, ASan + UBSan, -O1 -g),
 tsan (Clang, ThreadSanitizer, -O1 -g), static (GCC release, fully static -static-pie binary for
-the evaluation harness's `cli` tool and the linux-x64-static release), fuzz (Clang, libFuzzer
+the evaluation harness's `cli` tool and the linux-x64-static release, profile-guided: `build`
+makes an instrumented build in build/static-gen, converts the PDFs tools/pgo_corpus.py writes
+with it, and builds build/static with that profile; pgo_build), static-plain (the same static
+build without a profile, for A/B instruction counts), fuzz (Clang, libFuzzer
 targets of tests/fuzz), windows (MinGW-w64 GCC release, a static rayopdf.exe for the windows-x64
 release and rayopdf.dll, the C ABI's shared library, for the win_amd64 wheel; `test` runs the
 core tests, the CLI verifier and tests/c_api_smoke.c under Wine), wheel (GCC release in the
@@ -52,10 +55,11 @@ import platform
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-IMAGE = "rayopdf-build:2"
+IMAGE = "rayopdf-build:3"
 IMAGE_TAG = IMAGE  # --image, or the config's image
 # Images `image --name` builds: Dockerfile under docker/ and tag.
 IMAGES = {"build": ("build.Dockerfile", IMAGE), "cross": ("cross.Dockerfile", "rayopdf-cross:1"),
@@ -81,6 +85,7 @@ CONFIGS = {
     "asan": ["-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DCMAKE_C_COMPILER=clang",
              "-DCMAKE_CXX_COMPILER=clang++", "-DRAYOPDF_SANITIZE=ON"],
     "static": ["-DCMAKE_BUILD_TYPE=Release", "-DRAYOPDF_STATIC=ON", "-DRAYOPDF_TESTS=OFF"],
+    "static-plain": ["-DCMAKE_BUILD_TYPE=Release", "-DRAYOPDF_STATIC=ON", "-DRAYOPDF_TESTS=OFF"],
     "fuzz": ["-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DCMAKE_C_COMPILER=clang",
              "-DCMAKE_CXX_COMPILER=clang++", "-DRAYOPDF_FUZZ=ON", "-DRAYOPDF_TESTS=OFF"],
     "tsan": ["-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DCMAKE_C_COMPILER=clang",
@@ -119,6 +124,19 @@ XCODE = "/Applications/Xcode_16.4.app/Contents/Developer"  # DEVELOPER_DIR unles
 # build suffix after a dot, as the pip package's Ninja prints "1.13.2.git.kitware.jobserver-pipe-1").
 HOST_TOOLS = (("xcodebuild -version", "Xcode 16.4"), ("cmake --version", "cmake version 3.31.6"),
               ("ninja --version", "1.13.2"))
+# Configs built with GCC's profile feedback (pgo_build).
+PGO_CONFIGS = {"static"}
+# The extensions CpuFeatures() chooses kernels by (src/common/cpu.cpp). An x86-64 training run needs
+# them all, so that it takes the same kernels, and gives the same profile, on every machine.
+PGO_X86_FLAGS = ("sse4_2", "avx2", "bmi2", "pclmulqdq")
+# The option sets the training run takes in turn, one a PDF: the default (images written), and the
+# three without images that the measurements and CI's output hashes take.
+PGO_OPTIONS = ("", "--images=none", "--images=none --format=json", "--images=none --math=latex")
+# Sources the training corpus does not reach, compiled without the profile (CMake's
+# RAYOPDF_NO_PROFILE): the decryption and the decoders of scanned images (JPEG 2000, JBIG2, CCITT,
+# JPEG), whose time on their own documents -fprofile-use would otherwise move.
+PGO_UNTRAINED = ("src/crypt/*.cpp", "src/image/jpx*.cpp", "src/image/jbig2*.cpp", "src/image/ccitt.cpp",
+                 "src/image/jpeg.cpp")
 
 
 def host(script: str) -> int:
@@ -187,12 +205,80 @@ def configure_and_build(args) -> int:
     return host(script) if args.config in HOST_CONFIGS else docker(["sh", "-ec", script])
 
 
+def pgo_build(args) -> int:
+    """A config of PGO_CONFIGS in three stages: rayopdf instrumented in build/<dir>-gen, the PDFs of
+    tools/pgo_corpus.py converted with it, then build/<dir> with that profile. The training run
+    is the same work on every machine, so the profile and the binary are the same bytes in the
+    same image: one thread (--workers=1; --batch reads no pages in parallel), a corpus of pinned
+    bytes, one process a document in name order, an empty environment and the kernels of
+    PGO_X86_FLAGS. Objects are named relative to their build directory in the profile
+    (-fprofile-prefix-path), so both directories find it."""
+    out = build_dir(args)
+    gen = f"{out}-gen"
+    profile = f"/src/{gen}/profile"
+
+    untrained = ";".join(sorted(str(p.relative_to(REPO)) for pattern in PGO_UNTRAINED for p in REPO.glob(pattern)))
+
+    def configure(directory: str, flags: str) -> str:
+        flags += f" -fprofile-prefix-path=/src/{directory}"
+        return (f"cmake -S . -B {directory} -G Ninja {' '.join(CONFIGS[args.config])} "
+                f"-DCMAKE_C_FLAGS='{flags}' -DCMAKE_CXX_FLAGS='{flags}' -DRAYOPDF_NO_PROFILE='{untrained}' >/dev/null")
+
+    cpu_check = " && ".join(f"grep -qw {flag} /proc/cpuinfo" for flag in PGO_X86_FLAGS)
+    # A --batch run of its own for each PDF: --batch sorts the names its folder lists, and how much
+    # work that sort does depends on the order the file system lists them in, which differs between
+    # machines; a folder of one PDF leaves nothing to sort. Each run adds its counts to the profile
+    # as it exits (exit() writes them; --convert ends with _Exit, which would not). The PDFs take
+    # turns at the option sets of PGO_OPTIONS. The profile's bytes still differ from run to run in
+    # the counters that gather addresses (GCC learns alignments from their low bits); the counts do
+    # not.
+    options = " ".join(f"'{o}'" for o in PGO_OPTIONS)
+    training = "\n".join([
+        f"if [ \"$(uname -m)\" = x86_64 ] && ! {{ {cpu_check}; }}; then",
+        f"  echo 'dev.py: the training run needs a CPU with {', '.join(PGO_X86_FLAGS)}' >&2; exit 1",
+        "fi",
+        f"rm -rf {profile} {gen}/corpus {gen}/one {gen}/out",
+        f"python3 tools/pgo_corpus.py --out {gen}/corpus",
+        f"mkdir {gen}/one {gen}/out",
+        f"set -- {options}",
+        f"for pdf in $(ls {gen}/corpus | LC_ALL=C sort); do",
+        f"  ln {gen}/corpus/$pdf {gen}/one/$pdf",
+        f"  env -i PATH=/usr/bin:/bin {gen}/rayopdf --batch {gen}/one {gen}/out --workers=1 $1",
+        f"  rm {gen}/one/$pdf",
+        "  first=$1; shift; set -- \"$@\" \"$first\"",
+        "done",
+        f"files=$(find {profile} -name '*.gcda' | wc -l)",
+        "[ \"$files\" -gt 0 ]",
+        "echo \"profile: $files files\"",
+    ])
+    targets = " --target " + " ".join(args.target) if args.target else ""
+    stages = [
+        ("instrumented build", configure(gen, f"-fprofile-generate={profile} -fprofile-update=single")
+                               + f" && cmake --build {gen} --target rayopdf"),
+        ("training run", training),
+        # --clean-first: Ninja knows no profile among its dependencies.
+        ("optimized build", configure(out, f"-fprofile-use={profile} -fprofile-partial-training -Wno-missing-profile")
+                            + f" && cmake --build {out} --clean-first{targets}"),
+    ]
+    for number, (name, script) in enumerate(stages, 1):
+        start = time.monotonic()
+        code = docker(["sh", "-ec", script])
+        print(f"{args.config} stage {number} ({name}): {time.monotonic() - start:.0f} s", flush=True)
+        if code:
+            return code
+    return 0
+
+
+def build(args) -> int:
+    return pgo_build(args) if args.config in PGO_CONFIGS else configure_and_build(args)
+
+
 def cmd_build(args) -> int:
-    return configure_and_build(args)
+    return build(args)
 
 
 def cmd_test(args) -> int:
-    code = configure_and_build(args)
+    code = build(args)
     if code:
         return code
     extra = " ".join(shlex.quote(a) for a in CONFIG_CTEST.get(args.config, []) + (args.ctest or []))

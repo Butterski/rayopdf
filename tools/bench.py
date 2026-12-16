@@ -3,13 +3,13 @@
 """Measure RayoPDF's speed the way docs/development/performance.md and the version records do.
 
 Every measurement but `hashes` runs in Docker, without network, on the CPUs given: RayoPDF's
-binaries in the measuring image rayopdf-perf:1 (docker/perf.Dockerfile: the build image plus
+binaries in the measuring image rayopdf-perf:2 (docker/perf.Dockerfile: the build image plus
 valgrind and perf),
 its WebAssembly module in rayopdf-wasm:1 (docker/wasm.Dockerfile, Node.js 22), other tools in
 their evaluation images rayopdf-eval-<tool>:1 (`tools/eval.py images`). Binaries
 and documents are mounted read-only, outputs go to a RAM disk inside the container, and
 RAYOPDF_OCR names nothing, so an installed OCR add-on is never found. Give static binaries
-(`tools/dev.py build --config static`) or binaries built in rayopdf-build:2; compare binaries
+(`tools/dev.py build --config static`) or binaries built in rayopdf-build:3; compare binaries
 kept as files, never a build tree that changes under the measurement. A time is worth quoting
 only from a CPU nothing else runs on (its sibling thread idle too); `identical` and `instr`
 do not depend on the load.
@@ -47,7 +47,7 @@ Usage:
       counts and the first differences; exit code 1 when anything differs or a conversion ran into
       --timeout.
       --b-emulator runs B through that program in the container, --image names the container's
-      image (default rayopdf-perf:1): a static Linux arm64 binary against the x64 one with
+      image (default rayopdf-perf:2): a static Linux arm64 binary against the x64 one with
       `--b-emulator qemu-aarch64-static --image rayopdf-cross:1` (`tools/dev.py image --name cross`).
 
   python3 tools/bench.py hashes --bin PATH --dir DIR [--dir ...] [--set NAME=OPTIONS ...] [--jobs N]
@@ -112,7 +112,7 @@ Usage:
 Every command takes --json FILE (the whole result, with date, machine and parameters). The
 first line printed says what was measured, where and when; quote it with the numbers.
 
-  docker build -f docker/perf.Dockerfile -t rayopdf-perf:1 docker    # once, after `tools/dev.py image`
+  docker build -f docker/perf.Dockerfile -t rayopdf-perf:2 docker    # once, after `tools/dev.py image`
 """
 
 from __future__ import annotations
@@ -136,7 +136,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-PERF_IMAGE = "rayopdf-perf:1"
+PERF_IMAGE = "rayopdf-perf:2"
 WASM_IMAGE = "rayopdf-wasm:1"  # Emscripten's Node.js, for `wasm` (docker/wasm.Dockerfile)
 SOURCES = "/opt/bench"  # tools/ in the measuring container
 SCRATCH = "/out"        # its RAM disk
@@ -255,7 +255,7 @@ def require_images(images: list[str]) -> None:
     missing = [image for image in images
                if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode != 0]
     if missing:
-        hint = ("`python3 tools/dev.py image`, then `docker build -f docker/perf.Dockerfile -t rayopdf-perf:1 docker`"
+        hint = ("`python3 tools/dev.py image`, then `docker build -f docker/perf.Dockerfile -t rayopdf-perf:2 docker`"
                 if PERF_IMAGE in missing else "`python3 tools/dev.py image --name wasm`"
                 if WASM_IMAGE in missing else "`python3 tools/dev.py image --name cross`"
                 if "rayopdf-cross:1" in missing else "`python3 tools/eval.py images`")

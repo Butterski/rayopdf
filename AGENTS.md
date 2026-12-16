@@ -63,7 +63,7 @@ guides in `docs/guide/`, the benchmark summary and records, research and roadmap
 9. Engine code follows `docs/development/roadmap.md` § Engineering conventions.
 
 10. Build and test only through `tools/dev.py`, which runs the compilers in the
-    `rayopdf-build:2` image (or the config's image); the one exception is macOS, which has no
+    `rayopdf-build:3` image (or the config's image); the one exception is macOS, which has no
     container of its own system: its configs `macos` and `macos-lib` run on a Mac with the host's
     toolchain, pinned by `tools/dev.py` (Xcode through `DEVELOPER_DIR`, CMake and Ninja by
     version), and `tools/dev.py` refuses them elsewhere. Every change keeps

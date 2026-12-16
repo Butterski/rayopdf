@@ -6,9 +6,11 @@ keeps the output bytes (Markdown, image files, `--report` records except `ms`) i
 ## Method
 
 - **Machine:** AMD Ryzen 5 PRO 4650GE, CPU 3 pinned (`--cpuset-cpus=3`), nothing else timed at
-  once. Compiler GCC 13.3 `-O2` (`rayopdf-build:2`), release (dynamic glibc, static libstdc++) and
-  static (`-static-pie`) builds.
-- **Measuring image:** `docker/perf.Dockerfile` (`rayopdf-perf:1`): the build image plus valgrind
+  once. Compiler GCC 13.3 `-O2` (`rayopdf-build:3`, pinned to Ubuntu's snapshot of 2026-12-16),
+  release (dynamic glibc, static libstdc++) and static (`-static-pie`) builds; the static build is
+  profile-guided from the thirtieth round on (`--config static`), and `--config static-plain` is the
+  same build without the profile, on which code changes are compared.
+- **Measuring image:** `docker/perf.Dockerfile` (`rayopdf-perf:2`): the build image plus valgrind
   and perf, so profiles run against the binaries' own glibc. perf needs a privileged container
   (host `perf_event_paranoid` is 4).
 - **Warm loop:** `rayopdf --bench IN.pdf TMPDIR N [options]` converts IN once, then N times in one
@@ -2107,8 +2109,9 @@ measured, on which CPU and machine, and when; `--json FILE` keeps the whole resu
 |`bench.py wasm`|the WebAssembly module in Node.js (`tools/bench/wasm_bench.mjs`, `rayopdf-wasm:1`), best of 3 per document, the modules alternating: what `warm` prints; with `--native BIN` the exit code and output bytes against `BIN --convert`, "identical: N of M"|the wasm module's speed and identity|
 
 ```sh
-python3 tools/dev.py image && docker build -f docker/perf.Dockerfile -t rayopdf-perf:1 docker   # once
-python3 tools/dev.py build --config static --dir perf-static   # then copy build/perf-static/rayopdf away: NEW
+python3 tools/dev.py image && docker build -f docker/perf.Dockerfile -t rayopdf-perf:2 docker   # once
+python3 tools/dev.py build --config static-plain --dir perf-static   # then copy build/perf-static/rayopdf away: NEW
+python3 tools/dev.py build --config static   # the profile-guided release binary, for times against the release
 E=benchmark-output/eval; O=$E/data/odl-bench/pdfs
 python3 tools/bench.py identical --a BASE --b NEW --input $E/corpus --input $O --set none=--images=none \
     --set images= --set nostruct=--no-structure
@@ -2123,12 +2126,14 @@ python3 tools/bench.py tools --bin NEW --doc odl183=$O/01030000000183.pdf --doc 
     --cpus 3 --cpus 2,3,4,5
 python3 tools/dev.py build --config wasm --dir wasm-new   # then copy build/wasm-new away: WASMDIR
 python3 tools/bench.py wasm --module new=WASMDIR --dir $O --opt=--images=none --native NEW
-python3 tools/dev.py --image rayopdf-perf:1 run --mount benchmark-output:/src/benchmark-output:ro -- \
+python3 tools/dev.py --image rayopdf-perf:2 run --mount benchmark-output:/src/benchmark-output:ro -- \
     python3 tools/hot_sections.py --build-dir build/release --build-dir build/static --jobs 3   # src/hot*.ld
 ```
 
 - **Binaries:** compare files kept outside `build/` (the base is the binary of the commit
-  before), static builds or builds made in `rayopdf-build:2`.
+  before), static builds or builds made in `rayopdf-build:3`; a code change on `--config
+  static-plain` builds (a profile-guided build moves with its profile as well as its code), a
+  release's times on `--config static`.
 - **CPUs:** `warm`, `fresh`, `serve` and `wasm` time on one CPU (`--cpu 3` here), `pages` and
   `tools` on the CPUs of `--cpus`; a time counts only when nothing else runs on them or on their
   sibling threads (here CPU 9 is CPU 3's second thread). `RAYOPDF_DOCKER_CPUS=0-2,4-8,10-11`
@@ -2138,7 +2143,7 @@ python3 tools/dev.py --image rayopdf-perf:1 run --mount benchmark-output:/src/be
   runnable beside the pinned CPU), while the change between two binaries interleaved in one run
   moved by a point or two.
 - **Not in the tool:** the task-clock and user instructions of `--batch --workers=1` come from
-  `perf stat -e instructions:u` in a privileged container of `rayopdf-perf:1` (host
+  `perf stat -e instructions:u` in a privileged container of `rayopdf-perf:2` (host
   `perf_event_paranoid` is 4; the binary is `/usr/lib/linux-tools/*/perf`).
 - **Before `bench.py`:** the numbers up to 0.0.12 were measured with the campaign's scripts outside
   the repository, which `bench.py` ports (the warm suite, the two native timers, the rotation, the
