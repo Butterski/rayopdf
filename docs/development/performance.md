@@ -1997,8 +1997,53 @@ MarkHiddenText's own time (perf, a `-g` build of `c6feb62`, odl 080, 038, 119, 0
 grid of the glyph cores' centres, filled over every glyph before the last covering Fill, about
 35 %; the Fills' reading of its cells about 25 %.
 
+## Twenty-ninth round (2026-12-16)
+
+The round took on what 1.4.0's hidden-text pass costs. Callgrind over `instr.sh`'s groups (one
+worker, images off), 1.3.0's code against 1.4.0's: odl +0.85 %, heavy10 +0.98 %, the synthetic
+corpus's multi-page documents +0.96 %, 40 SafeDocs files +1.70 %, olmOCR's `multi_column` +0.91 %,
+`table_tests` +1.64 %, `arxiv_math` in LaTeX mode +0.41 %. `MarkHiddenText` with its helpers held
+about half of odl's share and three quarters of SafeDocs' and `table_tests`'; the rest is the
+interpreter's colour state and paint records, spread over many lines (on `arxiv_math` the least
+core of each new run 5.2 M, the paint records' stores 1.7 M). Over the warm loop the default
+mode's cycles followed its instructions (odl, `--bench` 20 runs a document, CPU 3: 1.3.0 7.539 G
+cycles, 1.4.0 7.603 G, 1.4.0 with `--hidden-text=keep` 7.488 G). Both steps are output-identical:
+G-bytes over 5,886 documents in ten option sets (58,860 comparisons, 0 differ).
+
+|Step|Change|Effect|
+|---|---|---|
+|`485ddc0` perf(hidden): only glyphs a Fill can drop enter the Fills' grid|Per cell of the grid, the Fills over it leave the latest mark of a covering Fill and the earliest of a near one; a glyph enters the grid only when one of them can drop it, with its core stored once. A Fill tests a glyph's index before its core, and a glyph it drops gets a NaN core, so that no later Fill holds it: no flag reads, no core computed again|syn6 −0.18 %, SafeDocs −0.12 %, `table_tests` −0.11 %, odl −0.01 %; `hidden.cpp`'s own instructions on `table_tests` 11.4 → 10.0 M, on SafeDocs 16.2 → 13.9 M|
+|`9492517` perf: placement after the step|`src/hot.ld` regenerated: the pass's new helpers placed under their names|as `485ddc0`|
+
+Against 1.4.0's code, three fresh copies of each binary (CPU 3, 2026-12-16 13:11 to 13:23 UTC, load
+average 0.6 to 1.7): warm odl 0.12 % to 0.21 % faster over three runs (A/A bound 0.25 % to 0.39 %);
+fresh odl +0.37 % in one run and −0.38 % in the next (copies of one binary 1 % to 2 % apart), page
+faults median 132 → 131; the 27 multi-page documents +0.44 % on one worker (A/A bound 0.26 %) and
+−0.03 % on four (0.45 %). The times stay within what the copies' placement moves them; against
+1.3.0's code the warm loop stays 1.2 % slower.
+
+### Tried and rejected (2026-12-16)
+
+- **Every grid glyph's core stored, without the cells' marks:** odl +0.026 %, `multi_column`
+  +0.054 %, `table_tests` +0.025 % (the cores of glyphs no Fill visits cost more than the
+  recomputation they saved).
+- **Bands of 1/256 of the page's height before the cells:** odl +0.069 %, `table_tests` +0.065 %,
+  `multi_column` +0.050 %; a table drawn cell by cell puts a row's next Fill in the same band (syn6
+  alone −0.28 %).
+- **The union's test left to the cells' marks:** odl +0.051 %, `multi_column` +0.098 %,
+  `table_tests` +0.071 %.
+- **`Cell` as a branchless clamp:** +0.002 % to +0.017 %.
+- **The paint store grown with `realloc`**, to spare `--batch` the copies of a growing store (445 K
+  instructions on odl): no change, glibc copies the heap block.
+
 ## Open candidates (measured, not done)
 
+- **Hidden text:** after the twenty-ninth round the Fills' scan of every glyph before the last
+  covering Fill (its centre, the union's test and the cell's marks) is about 60 % of
+  `MarkHiddenText` on `table_tests`, which is 1.1 % of that group and of SafeDocs. A grid of the
+  glyphs made while they are placed would spare the scan, at a cost in the glyph loop. The
+  interpreter's share is spread too thin for a step of its own; its largest piece, the least core
+  of each new run in `RunFor`, is 0.1 % of `arxiv_math`.
 - **The OCR route's `MeasurePage`:** after the twenty-seventh round's loop for the common glyph,
   counts per font slot are untried.
 - **Order and the writer:** Breuel's topological order (about 14 M on `multi_column` after the
