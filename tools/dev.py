@@ -208,11 +208,11 @@ def configure_and_build(args) -> int:
 def pgo_build(args) -> int:
     """A config of PGO_CONFIGS in three stages: rayopdf instrumented in build/<dir>-gen, the PDFs of
     tools/pgo_corpus.py converted with it, then build/<dir> with that profile. The training run
-    is the same work on every machine, so the profile and the binary are the same bytes in the
-    same image: one thread (--workers=1; --batch reads no pages in parallel), a corpus of pinned
-    bytes, one process a document in name order, an empty environment and the kernels of
-    PGO_X86_FLAGS. Objects are named relative to their build directory in the profile
-    (-fprofile-prefix-path), so both directories find it."""
+    is the same work on every machine and for every --dir, so the profile and the binary are the
+    same bytes in the same image: one thread (--workers=1; --batch reads no pages in parallel), a
+    corpus of pinned bytes, one process a document in name order, fixed paths, an empty
+    environment and the kernels of PGO_X86_FLAGS. Objects are named relative to their build
+    directory in the profile (-fprofile-prefix-path), so both directories find it."""
     out = build_dir(args)
     gen = f"{out}-gen"
     profile = f"/src/{gen}/profile"
@@ -228,23 +228,26 @@ def pgo_build(args) -> int:
     # A --batch run of its own for each PDF: --batch sorts the names its folder lists, and how much
     # work that sort does depends on the order the file system lists them in, which differs between
     # machines; a folder of one PDF leaves nothing to sort. Each run adds its counts to the profile
-    # as it exits (exit() writes them; --convert ends with _Exit, which would not). The PDFs take
-    # turns at the option sets of PGO_OPTIONS. The profile's bytes still differ from run to run in
-    # the counters that gather addresses (GCC learns alignments from their low bits); the counts do
-    # not.
+    # as it exits (exit() writes them; --convert ends with _Exit, which would not). The binary, the
+    # PDFs and the outputs are under /tmp/pgo of the container, the same paths for every --dir and
+    # checkout: the profile counts what the lengths of the paths it handles make it do (memcpy's
+    # common sizes, the branches on a name's length). The PDFs take turns at the option sets of
+    # PGO_OPTIONS. The profile's bytes still differ from run to run in the counters that gather
+    # addresses (GCC learns alignments from their low bits); the counts do not.
     options = " ".join(f"'{o}'" for o in PGO_OPTIONS)
     training = "\n".join([
         f"if [ \"$(uname -m)\" = x86_64 ] && ! {{ {cpu_check}; }}; then",
         f"  echo 'dev.py: the training run needs a CPU with {', '.join(PGO_X86_FLAGS)}' >&2; exit 1",
         "fi",
-        f"rm -rf {profile} {gen}/corpus {gen}/one {gen}/out",
-        f"python3 tools/pgo_corpus.py --out {gen}/corpus",
-        f"mkdir {gen}/one {gen}/out",
+        f"rm -rf {profile} /tmp/pgo",
+        "mkdir -p /tmp/pgo/one /tmp/pgo/out",
+        f"cp {gen}/rayopdf /tmp/pgo/rayopdf",
+        "python3 tools/pgo_corpus.py --out /tmp/pgo/corpus",
         f"set -- {options}",
-        f"for pdf in $(ls {gen}/corpus | LC_ALL=C sort); do",
-        f"  ln {gen}/corpus/$pdf {gen}/one/$pdf",
-        f"  env -i PATH=/usr/bin:/bin {gen}/rayopdf --batch {gen}/one {gen}/out --workers=1 $1",
-        f"  rm {gen}/one/$pdf",
+        "for pdf in $(ls /tmp/pgo/corpus | LC_ALL=C sort); do",
+        "  ln /tmp/pgo/corpus/$pdf /tmp/pgo/one/$pdf",
+        "  (cd /tmp/pgo && env -i PATH=/usr/bin:/bin ./rayopdf --batch one out --workers=1 $1)",
+        "  rm /tmp/pgo/one/$pdf",
         "  first=$1; shift; set -- \"$@\" \"$first\"",
         "done",
         f"files=$(find {profile} -name '*.gcda' | wc -l)",
