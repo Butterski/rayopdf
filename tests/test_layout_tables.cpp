@@ -3,7 +3,7 @@
 // glyph by glyph, the false tables that must not appear (prose in two columns, lists), a table
 // between columns of text, and hostile rulings; and vector figures painted as images (the figure
 // paint modes of layout/ocr_paint.h) and written as images (--figures=png, layout/figure_render.h).
-// Exit codes 550-599, 850-899, 1700-1749, 2300-2349 and 2850-2899.
+// Exit codes 550-599, 850-899, 1700-1749, 2300-2349, 2800-2849 and 2850-2899.
 //
 // `test_layout_tables --dump FILE.pdf [PAGE]` prints the rulings and tables found on the pages of
 // a PDF (a development aid; RAYOPDF_DUMP_LATEX=1 prepares the glyphs as --math=latex does).
@@ -2131,25 +2131,25 @@ void TestCrossingAreas() {
 }
 
 // A filled box from (x0, y0) to (x1, y1) drawn as four lines (m l l l h f), as a slide draws a
-// cell: a shape of three segments and, along its sides, four rulings of no thickness.
+// cell: a shape of three segments and its area among the rulings.
 void AddBox(PageData& page, float x0, float y0, float x1, float y1) {
     Shape s;
     s.x0 = x0, s.y0 = y0, s.x1 = x1, s.y1 = y1;
-    s.kind = ShapeKind::Other, s.filled = true, s.segments = 3;
+    s.kind = ShapeKind::Other, s.filled = true, s.segments = 3, s.box = true;
     page.shapes.push_back(s);
-    page.rulings.push_back(Ruling{x0, y1, x1, y1, kRulingFill});
-    page.rulings.push_back(Ruling{x1, y0, x1, y1, kRulingFill});
-    page.rulings.push_back(Ruling{x0, y0, x1, y0, kRulingFill});
-    page.rulings.push_back(Ruling{x0, y0, x0, y1, kRulingFill});
+    page.rulings.push_back(Ruling{x0, y0, x1, y1, kRulingFill});
 }
 
 // Cells drawn as separate filled boxes 12 points apart (a slide's table, no edge of a box near
 // another's): four rows of three boxes, a short text in each, are a table of four rows and three
-// columns. Two rows of three boxes holding paragraphs (cards of text) are no table.
+// columns, also on a panel drawn behind them. Two rows of three boxes holding paragraphs (cards of
+// text) are no table.
 void TestBoxGrid() {
-    for (const bool cells : {true, false}) {
+    for (const int variant : {0, 1, 2}) {
+        const bool cells = variant > 0, panel = variant == 2;
         std::vector<PageData> pages{NewPage()};
         PageData& page = pages[0];
+        if (panel) AddBox(page, 60, 570, 410, 722);
         if (cells) {
             const char* const text[4][3] = {{"Stage", "Name", "Benefit"}, {"One", "Alpha", "Fast"}, {"Two", "Beta", "Safe"},
                                             {"Three", "Gamma", "Cheap"}};
@@ -2384,15 +2384,8 @@ void TestTitleBand() {
                   2801);
 }
 
-// Dots drawn by the tens of thousands (a plot's points) are no rulings: the rule of a table drawn
-// after them is recorded.
-void TestDotsNotRulings() {
-    std::string content = "0.1 w\n";
-    for (int k = 0; k < 70000; ++k) {
-        const int x = 100 + k % 400, y = 300 + (k / 400) % 400;
-        content += std::to_string(x) + " " + std::to_string(y) + " m " + std::to_string(x) + ".2 " + std::to_string(y) + " l S\n";
-    }
-    content += "1 w 72 200 m 400 200 l S";
+// The page a content stream paints; `code` names the check that it is read.
+PageData Interpreted(const std::string& content, int code) {
     Test::PdfBuilder b;
     const int catalog = b.Reserve();
     const int pages = b.Reserve();
@@ -2403,12 +2396,43 @@ void TestDotsNotRulings() {
     b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(pageObject) + " 0 R] /Count 1 >>");
     const std::string pdf = b.Build(catalog);
     std::unique_ptr<Document> doc;
-    RAYOPDF_CHECK(Document::Open(pdf, "", doc) == OpenStatus::Ok, 1705);
+    RAYOPDF_CHECK(Document::Open(pdf, "", doc) == OpenStatus::Ok, code);
     Text::FontCache fonts(*doc);
     PageData page;
     PageStats stats;
     InterpretPage(*doc, fonts, 0, AnnotationMode::None, nullptr, page, stats);
+    return page;
+}
+
+// Dots drawn by the tens of thousands (a plot's points) are no rulings: the rule of a table drawn
+// after them is recorded.
+void TestDotsNotRulings() {
+    std::string content = "0.1 w\n";
+    for (int k = 0; k < 70000; ++k) {
+        const int x = 100 + k % 400, y = 300 + (k / 400) % 400;
+        content += std::to_string(x) + " " + std::to_string(y) + " m " + std::to_string(x) + ".2 " + std::to_string(y) + " l S\n";
+    }
+    content += "1 w 72 200 m 400 200 l S";
+    const PageData page = Interpreted(content, 1705);
     RAYOPDF_CHECK(page.rulings.size() == 1 && page.rulings[0].x0 < 72 && page.rulings[0].x1 > 400, 1705);
+}
+
+// A filled box drawn side by side is the rectangle `re f` paints, closed by `h` or by a fourth line,
+// and also on a turned page. A stroked box keeps its four sides, and a filled path that is no box
+// (an L of six sides, a box with a slanted side) its straight pieces.
+void TestBoxDrawnAsLines() {
+    const std::string sides = "100 100 m 200 100 l 200 150 l 100 150 l ";
+    for (const std::string& content : {std::string("100 100 100 50 re f"), sides + "h f", sides + "100 100 l h f",
+                                       std::string("0 1 -1 0 200 0 cm 100 0 m 150 0 l 150 100 l 100 100 l h f")}) {
+        const PageData page = Interpreted(content, 2810);
+        RAYOPDF_CHECK(page.rulings.size() == 1 && page.rulings[0].flags == kRulingFill, 2811);
+        const Ruling& r = page.rulings[0];
+        RAYOPDF_CHECK(r.x0 == 100 && r.x1 == 200 && r.y0 == 100 && r.y1 == 150, 2812);
+        RAYOPDF_CHECK(page.shapes.size() == 1 && (page.shapes[0].box || page.shapes[0].kind == ShapeKind::Rect), 2813);
+    }
+    RAYOPDF_CHECK(Interpreted(sides + "h S", 2810).rulings.size() == 4, 2814);
+    RAYOPDF_CHECK(Interpreted("100 100 m 200 100 l 200 120 l 150 120 l 150 150 l 100 150 l h f", 2810).rulings.size() == 6, 2815);
+    RAYOPDF_CHECK(Interpreted("100 100 m 200 100 l 220 150 l 100 150 l h f", 2810).rulings.size() == 3, 2816);
 }
 
 // A plot (a curve of many segments over ticks) as a figure region at x0..x1, y0..y1.
@@ -3921,6 +3945,7 @@ int main(int argc, char** argv) {
     TestHeaderAtColumns();
     TestTitleBand();
     TestDotsNotRulings();
+    TestBoxDrawnAsLines();
     TestTickLabelsBesidePlots();
     TestGridMostlyInFigure();
     TestProseRiverUnderRule();

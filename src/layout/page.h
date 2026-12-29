@@ -76,7 +76,9 @@ struct Shape {
     bool stroked = false;
     bool curved = false;
     uint16_t segments = 0;
+    bool box = false;  // filled only, its four sides drawn as lines along the page's axes (kind Other)
 };
+static_assert(sizeof(Shape) == 24, "Shape is a 24-byte record");
 
 // What the search for a page's figure regions (layout/figures.h) finds from its shapes and images
 // alone, kept from its first search: whether they can make a region at all, the clusters of its
@@ -213,9 +215,9 @@ struct PageLink {
 };
 
 // A straight axis-aligned piece of a painted path, as painted (a stroke widened by its line width,
-// a filled rectangle as its box, a side of a filled polygon with no thickness): the raw material of
-// table rulings (algorithms §6.7). A stroked rectangle is recorded as its four sides; pieces under
-// half a point both ways (dots) are not recorded.
+// a filled rectangle, by `re` or drawn side by side, as its box, a side of another filled polygon
+// with no thickness): the raw material of table rulings (algorithms §6.7). A stroked rectangle is
+// recorded as its four sides; pieces under half a point both ways (dots) are not recorded.
 enum : uint8_t {
     kRulingStroke = 1u << 0,
     kRulingFill = 1u << 1,

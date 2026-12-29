@@ -3146,7 +3146,7 @@ void Detector::BoxGrids() {
         const Ruling r = ToFrame(Ruling{s.x0, s.y0, s.x1, s.y1, 0}, dir_);
         const float w = r.x1 - r.x0, h = r.y1 - r.y0;
         if (!(w >= 2 * bodySize_ && h >= 0.8f * bodySize_ && std::isfinite(w) && std::isfinite(h))) continue;
-        if (s.kind != ShapeKind::Rect && !(edgeAt(r.y0, r.x0, r.x1) && edgeAt(r.y1, r.x0, r.x1))) continue;
+        if (s.kind != ShapeKind::Rect && !s.box && !(edgeAt(r.y0, r.x0, r.x1) && edgeAt(r.y1, r.x0, r.x1))) continue;
         bool holds = false;
         auto it = std::lower_bound(words_.begin(), words_.end(), r.y1 + 20, [](const TWord& q, float y) { return q.base > y; });
         for (; it != words_.end() && it->base >= r.y0 - 20 && !holds; ++it) {
