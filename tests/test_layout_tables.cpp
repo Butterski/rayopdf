@@ -3,7 +3,7 @@
 // glyph by glyph, the false tables that must not appear (prose in two columns, lists), a table
 // between columns of text, and hostile rulings; and vector figures painted as images (the figure
 // paint modes of layout/ocr_paint.h) and written as images (--figures=png, layout/figure_render.h).
-// Exit codes 550-599, 850-899, 1700-1749, 2300-2349 and 2850-2899.
+// Exit codes 550-599, 850-899, 1700-1749, 2300-2349, 2800-2849 and 2850-2899.
 //
 // `test_layout_tables --dump FILE.pdf [PAGE]` prints the rulings and tables found on the pages of
 // a PDF (a development aid; RAYOPDF_DUMP_LATEX=1 prepares the glyphs as --math=latex does).
@@ -1215,6 +1215,15 @@ void TestHostileRulings() {
     ConvertReport bigReport;
     Run(big, &bigReport);
     RAYOPDF_CHECK(bigReport.tables == 0, 573);
+
+    // More verticals than lattices take and not one horizontal, beside filled areas that cross: no
+    // edge has a component.
+    std::vector<PageData> comb{NewPage()};
+    AddProse(comb[0], 72, 450, 740, 10);
+    for (int i = 0; i < 3000; ++i) VLine(comb[0], 100 + 3.0f * float(i), 100, 300, 0.1f);
+    comb[0].rulings.push_back(Ruling{100, 400, 300, 500, kRulingFill});
+    comb[0].rulings.push_back(Ruling{200, 350, 400, 450, kRulingFill});
+    RAYOPDF_CHECK(Contains(Run(comb), "the quick"), 2820);
 }
 
 // Malformed lattices: a frame with no inner edges, a single row, an empty grid: no tables.
@@ -2131,25 +2140,25 @@ void TestCrossingAreas() {
 }
 
 // A filled box from (x0, y0) to (x1, y1) drawn as four lines (m l l l h f), as a slide draws a
-// cell: a shape of three segments and, along its sides, four rulings of no thickness.
+// cell: a shape of three segments and its area among the rulings.
 void AddBox(PageData& page, float x0, float y0, float x1, float y1) {
     Shape s;
     s.x0 = x0, s.y0 = y0, s.x1 = x1, s.y1 = y1;
-    s.kind = ShapeKind::Other, s.filled = true, s.segments = 3;
+    s.kind = ShapeKind::Other, s.filled = true, s.segments = 3, s.box = true;
     page.shapes.push_back(s);
-    page.rulings.push_back(Ruling{x0, y1, x1, y1, kRulingFill});
-    page.rulings.push_back(Ruling{x1, y0, x1, y1, kRulingFill});
-    page.rulings.push_back(Ruling{x0, y0, x1, y0, kRulingFill});
-    page.rulings.push_back(Ruling{x0, y0, x0, y1, kRulingFill});
+    page.rulings.push_back(Ruling{x0, y0, x1, y1, kRulingFill});
 }
 
 // Cells drawn as separate filled boxes 12 points apart (a slide's table, no edge of a box near
 // another's): four rows of three boxes, a short text in each, are a table of four rows and three
-// columns. Two rows of three boxes holding paragraphs (cards of text) are no table.
+// columns, also on a panel drawn behind them. Two rows of three boxes holding paragraphs (cards of
+// text) are no table.
 void TestBoxGrid() {
-    for (const bool cells : {true, false}) {
+    for (const int variant : {0, 1, 2}) {
+        const bool cells = variant > 0, panel = variant == 2;
         std::vector<PageData> pages{NewPage()};
         PageData& page = pages[0];
+        if (panel) AddBox(page, 60, 570, 410, 722);
         if (cells) {
             const char* const text[4][3] = {{"Stage", "Name", "Benefit"}, {"One", "Alpha", "Fast"}, {"Two", "Beta", "Safe"},
                                             {"Three", "Gamma", "Cheap"}};
@@ -2384,15 +2393,8 @@ void TestTitleBand() {
                   2801);
 }
 
-// Dots drawn by the tens of thousands (a plot's points) are no rulings: the rule of a table drawn
-// after them is recorded.
-void TestDotsNotRulings() {
-    std::string content = "0.1 w\n";
-    for (int k = 0; k < 70000; ++k) {
-        const int x = 100 + k % 400, y = 300 + (k / 400) % 400;
-        content += std::to_string(x) + " " + std::to_string(y) + " m " + std::to_string(x) + ".2 " + std::to_string(y) + " l S\n";
-    }
-    content += "1 w 72 200 m 400 200 l S";
+// The page a content stream paints; `code` names the check that it is read.
+PageData Interpreted(const std::string& content, int code) {
     Test::PdfBuilder b;
     const int catalog = b.Reserve();
     const int pages = b.Reserve();
@@ -2403,12 +2405,108 @@ void TestDotsNotRulings() {
     b.Set(pages, "<< /Type /Pages /Kids [" + std::to_string(pageObject) + " 0 R] /Count 1 >>");
     const std::string pdf = b.Build(catalog);
     std::unique_ptr<Document> doc;
-    RAYOPDF_CHECK(Document::Open(pdf, "", doc) == OpenStatus::Ok, 1705);
+    RAYOPDF_CHECK(Document::Open(pdf, "", doc) == OpenStatus::Ok, code);
     Text::FontCache fonts(*doc);
     PageData page;
     PageStats stats;
     InterpretPage(*doc, fonts, 0, AnnotationMode::None, nullptr, page, stats);
+    return page;
+}
+
+// Dots drawn by the tens of thousands (a plot's points) are no rulings: the rule of a table drawn
+// after them is recorded.
+void TestDotsNotRulings() {
+    std::string content = "0.1 w\n";
+    for (int k = 0; k < 70000; ++k) {
+        const int x = 100 + k % 400, y = 300 + (k / 400) % 400;
+        content += std::to_string(x) + " " + std::to_string(y) + " m " + std::to_string(x) + ".2 " + std::to_string(y) + " l S\n";
+    }
+    content += "1 w 72 200 m 400 200 l S";
+    const PageData page = Interpreted(content, 1705);
     RAYOPDF_CHECK(page.rulings.size() == 1 && page.rulings[0].x0 < 72 && page.rulings[0].x1 > 400, 1705);
+}
+
+// A filled box drawn side by side is the rectangle `re f` paints, closed by `h` or by a fourth line,
+// and also on a turned page. A stroked box keeps its four sides, and a filled path that is no box
+// (an L of six sides, a box with a slanted side) its straight pieces.
+void TestBoxDrawnAsLines() {
+    const std::string sides = "100 100 m 200 100 l 200 150 l 100 150 l ";
+    for (const std::string& content : {std::string("100 100 100 50 re f"), sides + "h f", sides + "100 100 l h f",
+                                       std::string("0 1 -1 0 200 0 cm 100 0 m 150 0 l 150 100 l 100 100 l h f")}) {
+        const PageData page = Interpreted(content, 2810);
+        RAYOPDF_CHECK(page.rulings.size() == 1 && page.rulings[0].flags == kRulingFill, 2811);
+        const Ruling& r = page.rulings[0];
+        RAYOPDF_CHECK(r.x0 == 100 && r.x1 == 200 && r.y0 == 100 && r.y1 == 150, 2812);
+        RAYOPDF_CHECK(page.shapes.size() == 1 && (page.shapes[0].box || page.shapes[0].kind == ShapeKind::Rect), 2813);
+    }
+    RAYOPDF_CHECK(Interpreted(sides + "h S", 2810).rulings.size() == 4, 2814);
+    RAYOPDF_CHECK(Interpreted("100 100 m 200 100 l 200 120 l 150 120 l 150 150 l 100 150 l h f", 2810).rulings.size() == 6, 2815);
+    RAYOPDF_CHECK(Interpreted("100 100 m 200 100 l 220 150 l 100 150 l h f", 2810).rulings.size() == 3, 2816);
+}
+
+// A ruled table with a white box behind each cell's text, as some writers paint it, the caption's
+// and the last header label's running past the table's columns: the boxes mark no cells. Check boxes
+// down a form, a filled box over some of their labels, are no table, nor are the boxes of a diagram
+// joined by lines, whose cells run into each other.
+void TestTextBackgrounds() {
+    std::vector<PageData> pages{NewPage()};
+    PageData& page = pages[0];
+    // Text of 11 points from (x, y) on a box that ends 5 points after it, at `end`.
+    const auto label = [&](std::string_view text, float x, float y, float end) {
+        AddText(page, text, x, y, 11, 0, (end - 5 - x) / (11 * float(text.size())));
+        AddBox(page, x, y - 3, end, y + 10);
+    };
+    label("Table 1. Sample replies", 72, 604, 232);
+    for (int r = 0; r <= 7; ++r) HLine(page, 72, 541, 600.5f - 17.0f * float(r), 1);
+    for (int c = 0; c <= 6; ++c) VLine(page, 72.5f + 78.0f * float(c), 481, 601, 1);
+    const char* const heads[] = {"Reply", "Good", "Neutral", "Bad", "Mixed", "Undetermined"};
+    const float headEnds[] = {110.1f, 186.9f, 273.5f, 335.6f, 423.3f, 541.1f};
+    for (int c = 0; c < 6; ++c) label(heads[c], 77 + 78.0f * float(c), 588, headEnds[c]);
+    const char* const names[] = {"Fine", "Tired", "Okay", "Happy", "Quiet", "Up"};
+    const float nameEnds[] = {103.4f, 107.1f, 107.7f, 113.8f, 108.3f, 96.1f};
+    const int marks[] = {2, 3, 2, 1, 5, 4};
+    for (int r = 0; r < 6; ++r) {
+        const float y = 571 - 17.0f * float(r), x = 77 + 78.0f * float(marks[r]);
+        label(names[r], 77, y, nameEnds[r]);
+        label("X", x, y, x + 12.3f);
+    }
+    ConvertReport report;
+    std::string md = Run(pages, &report);
+    Show("text backgrounds", md);
+    RAYOPDF_CHECK(page.tables.size() == 1 && page.tables[0].kind == static_cast<uint8_t>(TableKind::Lattice), 2817);
+    RAYOPDF_CHECK(report.tables == 1 && Contains(md, "| Reply | Good | Neutral | Bad | Mixed | Undetermined |\n"
+                                                     "| --- | --- | --- | --- | --- | --- |\n| Fine |  | X |  |  |  |\n"
+                                                     "| Tired |  |  | X |  |  |"),
+                  2818);
+    // Boxes a point apart, each of its own rules, a patch behind the mark of all but the first.
+    std::vector<PageData> form{NewPage()};
+    const float tops[] = {706, 688, 670, 652, 628};
+    for (int r = 0; r < 4; ++r) {
+        const float y1 = tops[r], y0 = tops[r + 1] + 2;
+        HLine(form[0], 35, 45, y0), HLine(form[0], 35, 45, y1);
+        VLine(form[0], 35.5f, y0, y1), VLine(form[0], 44.5f, y0, y1);
+        AddProse(form[0], 47.5f, 240, y0 + 10, 1);
+        if (r == 0) continue;
+        AddText(form[0], "X", 37.5f, y0 + 4);
+        AddBox(form[0], 36.8f, y0 + 2, 43.5f, y0 + 13);
+    }
+    md = Run(form, &report);
+    Show("check boxes", md);
+    RAYOPDF_CHECK(report.tables == 0 && Contains(md, "quick brown"), 2819);
+    // Three boxes joined at half their height, on a panel, and a tick at the panel's side.
+    std::vector<PageData> diagram{NewPage()};
+    PageData& drawing = diagram[0];
+    AddProse(drawing, 72, 450, 740, 10);
+    AddBox(drawing, 366.6f, 426.2f, 464.8f, 450.3f);
+    for (float x : {367.4f, 399.8f, 432.1f}) HLine(drawing, x, x + 17.1f, 431.25f, 0.3f), VLine(drawing, x + 0.25f, 431, 445.5f, 0.3f);
+    for (float x : {383.5f, 415.9f}) HLine(drawing, x, x + 17.1f, 438.4f, 0.6f);
+    HLine(drawing, 464.6f, 468.5f, 436.65f, 0.3f);
+    for (float x : {464.95f, 468.25f}) VLine(drawing, x, 436.3f, 440.4f, 0.3f);
+    AddText(drawing, "NR", 387.7f, 441.7f, 5.6f, 0, 0.75f), AddText(drawing, "NG", 419.8f, 441.7f, 5.6f, 0, 0.75f);
+    AddText(drawing, "MT", 370.2f, 435.9f, 7, 0, 0.8f), AddText(drawing, "gNB", 401.5f, 435.9f, 7, 0, 0.65f);
+    md = Run(diagram, &report);
+    Show("diagram", md);
+    RAYOPDF_CHECK(report.tables == 0 && Contains(md, "gNB"), 2821);
 }
 
 // A plot (a curve of many segments over ticks) as a figure region at x0..x1, y0..y1.
@@ -3921,6 +4019,8 @@ int main(int argc, char** argv) {
     TestHeaderAtColumns();
     TestTitleBand();
     TestDotsNotRulings();
+    TestBoxDrawnAsLines();
+    TestTextBackgrounds();
     TestTickLabelsBesidePlots();
     TestGridMostlyInFigure();
     TestProseRiverUnderRule();

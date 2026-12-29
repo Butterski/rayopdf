@@ -221,9 +221,10 @@ void SortTies(std::vector<Edge>& edges) {
 
 // The rulings of the page as horizontal and vertical edges in the frame of direction `dir`, and in
 // `pieces` the horizontal pieces as drawn (before MergeEdges joins them; RuleStacks) by position:
-// h's, and those of an infinite length, which h leaves out.
-void CollectEdges(const PageData& page, uint8_t dir, std::vector<Edge>& h, std::vector<Edge>& v,
-                  std::vector<Edge>& pieces) {
+// h's, and those of an infinite length, which h leaves out. Without `fills`, the drawn rules alone.
+// Returns whether sides of filled areas are among the edges.
+bool CollectEdges(const PageData& page, uint8_t dir, std::vector<Edge>& h, std::vector<Edge>& v,
+                  std::vector<Edge>& pieces, bool fills = true) {
     h.clear();
     v.clear();
     pieces.clear();
@@ -244,7 +245,7 @@ void CollectEdges(const PageData& page, uint8_t dir, std::vector<Edge>& h, std::
             h.push_back(Edge{(r.y0 + r.y1) / 2, r.x0, r.x1, -1});
         } else if (w <= kMaxThick && t >= kMinEdge && t > w) {
             v.push_back(Edge{(r.x0 + r.x1) / 2, r.y0, r.y1, -1});
-        } else if (w > kMaxThick && t > kMaxThick && (r.flags & kRulingFill) && !(r.flags & kRulingStroke) &&
+        } else if (fills && w > kMaxThick && t > kMaxThick && (r.flags & kRulingFill) && !(r.flags & kRulingStroke) &&
                    w * t < 0.5f * pageArea) {
             areas.push_back(r);
         }
@@ -290,6 +291,7 @@ void CollectEdges(const PageData& page, uint8_t dir, std::vector<Edge>& h, std::
     MergeEdges(h, &pieces);
     if (infinite) std::sort(pieces.begin(), pieces.end(), EdgeAt());
     MergeEdges(v);
+    return !areas.empty();
 }
 
 int32_t Find(std::vector<int32_t>& parent, int32_t x) {
@@ -650,6 +652,11 @@ struct MiddleCell {
     uint8_t continued;          // a line continues the text of the line above
 };
 
+// The edges of a component of Lattices: drawn rules each way, and sides of filled areas.
+struct EdgeCounts {
+    uint32_t across = 0, up = 0, areas = 0;
+};
+
 // The detector's vectors, kept by each thread between pages and directions so that a page grows
 // none of them anew: one detector runs at a time (DetectTables runs them one after another), and
 // Run() empties what it does not refill.
@@ -657,6 +664,8 @@ struct TableScratch {
     std::vector<TWord> words, ordered;
     std::vector<WordKey> keys;
     std::vector<Edge> h, v, rules, pieces;
+    std::vector<Edge> drawnH, drawnV, drawnPieces, keptRules;  // DrawnLattices
+    std::vector<EdgeCounts> edgeCounts;  // HiddenLattice: per component of Lattices
     std::vector<Grid> grids;
     std::vector<uint8_t> wordUsed;
     std::vector<uint32_t> events;
@@ -726,7 +735,9 @@ private:
     void CollectWords();
     void SortWords();
     void BoxGrids();
-    void Lattices();
+    void Lattices(bool whole = false);
+    bool HiddenLattice();
+    void DrawnLattices();
     void RuleStacks();
     void Continue();
     void Borderless(float gapFactor);
@@ -3146,7 +3157,7 @@ void Detector::BoxGrids() {
         const Ruling r = ToFrame(Ruling{s.x0, s.y0, s.x1, s.y1, 0}, dir_);
         const float w = r.x1 - r.x0, h = r.y1 - r.y0;
         if (!(w >= 2 * bodySize_ && h >= 0.8f * bodySize_ && std::isfinite(w) && std::isfinite(h))) continue;
-        if (s.kind != ShapeKind::Rect && !(edgeAt(r.y0, r.x0, r.x1) && edgeAt(r.y1, r.x0, r.x1))) continue;
+        if (s.kind != ShapeKind::Rect && !s.box && !(edgeAt(r.y0, r.x0, r.x1) && edgeAt(r.y1, r.x0, r.x1))) continue;
         bool holds = false;
         auto it = std::lower_bound(words_.begin(), words_.end(), r.y1 + 20, [](const TWord& q, float y) { return q.base > y; });
         for (; it != words_.end() && it->base >= r.y0 - 20 && !holds; ++it) {
@@ -3350,7 +3361,45 @@ void Detector::BoxGrids() {
     }
 }
 
-void Detector::Lattices() {
+// Whether edges that touch, outside the grids found, are sides of areas among the drawn rules of two
+// columns at least (Lattices gave each edge its component).
+bool Detector::HiddenLattice() {
+    if (h_.size() < 2 || v_.size() < 3) return false;
+    std::vector<EdgeCounts>& counts = scratch_.edgeCounts;
+    counts.assign(h_.size() + v_.size(), EdgeCounts());
+    for (const Edge& e : h_) {
+        if (e.comp < 0) return false;  // too many edges for lattices
+        EdgeCounts& c = counts[static_cast<size_t>(e.comp)];
+        ++(e.area ? c.areas : c.across);
+    }
+    for (const Edge& e : v_) {
+        EdgeCounts& c = counts[static_cast<size_t>(e.comp)];
+        ++(e.area ? c.areas : c.up);
+    }
+    for (const Edge& e : v_) {
+        const EdgeCounts& c = counts[static_cast<size_t>(e.comp)];
+        if (!e.area && c.areas > 0 && c.across >= 2 && c.up >= 3 && Free(e.pos, e.a, e.pos, e.b)) return true;
+    }
+    return false;
+}
+
+// Highlights, and the white boxes some writers paint behind each line of text, add edges inside a
+// table's cells that no cell has, and its lattice fails. Where Lattices found no table, the drawn
+// rules are tried alone, for a whole grid only: a false table costs more than a missed one.
+void Detector::DrawnLattices() {
+    if (!HiddenLattice()) return;
+    std::vector<Edge>&h = scratch_.drawnH, &v = scratch_.drawnV, &rules = scratch_.keptRules;
+    CollectEdges(page_, dir_, h, v, scratch_.drawnPieces, false);
+    rules = rules_;
+    h.swap(h_), v.swap(v_);
+    Lattices(true);
+    h.swap(h_), v.swap(v_);
+    rules_.swap(rules);
+}
+
+// With `whole`, only grids whose cells are nine in ten the grid's own, not joined across a missing
+// boundary: the boxes and connecting lines of a diagram leave most of a grid open.
+void Detector::Lattices(bool whole) {
     if (h_.size() > kMaxTableEdges) return;
     // Too many verticals for lattices (ticks of a chart): the horizontals may still rule a table
     // of their own (RuleStacks).
@@ -3513,6 +3562,7 @@ void Detector::Lattices() {
         SplitColumnsByText(g, &levels);
         const int rows = g.Rows(), cols = g.Cols();
         ComputeSpans(g);
+        if (whole && 10 * g.cells.size() < 9 * static_cast<size_t>(rows * cols)) continue;
         // Rows that are one cell across, in most of the grid: verticals only frame the table (or
         // a header): its columns come from whitespace instead.
         int wholeRows = 0;
@@ -5323,9 +5373,10 @@ int Detector::Run() {
         if (dir_ == 0) continuation_.valid = false;
         return 0;
     }
-    CollectEdges(page_, dir_, h_, v_, pieces_);
+    const bool fills = CollectEdges(page_, dir_, h_, v_, pieces_);
     BoxGrids();
     Lattices();
+    if (fills) DrawnLattices();
     RuleStacks();
     if (dir_ == 0) Continue();
     // Columns an em apart first; then, where the page sets its words close (dense tables of small

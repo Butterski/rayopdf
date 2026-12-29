@@ -520,6 +520,7 @@ private:
     template <int kCount>
     RAYOPDF_HOT_INLINE void PathPoints(const double* xy, bool curve);
     RAYOPDF_HOT_INLINE void AddPiece(double x0, double y0, double x1, double y1, bool rect);
+    bool SidesToBox();
     RAYOPDF_NOINLINE void InlineImage(const PdfValue& dictionary, const PdfValue& resources, std::string_view data);
     void PaintedSample(const PdfValue& dictionary, std::string_view data);
     // The page's /Annots in order (Run, after the content): link areas (and with links_ the JSON
@@ -1265,8 +1266,23 @@ RAYOPDF_HOT_INLINE void Interpreter::PathPoints(const double* xy, bool curve) {
     if (curve) pathCurved_ = true;
 }
 
+// A filled box drawn side by side (`m l l l h f`, as Word writes highlights and borders) paints the
+// area `re f` paints, not four rules: its sides give way to that rectangle.
+bool Interpreter::SidesToBox() {
+    if (pieces_.size() != 4 || pathSubpaths_ != 1 || pathCurved_ || pathSegments_ > 4) return false;
+    int across = 0, up = 0;
+    for (const PathPiece& p : pieces_) {
+        across += p.y0 == p.y1 && p.x0 == pathBox_.x0 && p.x1 == pathBox_.x1;
+        up += p.x0 == p.x1 && p.y0 == pathBox_.y0 && p.y1 == pathBox_.y1;
+    }
+    if (across != 2 || up != 2) return false;
+    pieces_.assign(1, PathPiece{pathBox_.x0, pathBox_.y0, pathBox_.x1, pathBox_.y1, true});
+    return true;
+}
+
 void Interpreter::Paint(bool fill, bool stroke) {
     if (!pathEmpty_) {
+        const bool drawnBox = fill && !stroke && SidesToBox();
         if (pendingClip_) {
             gs_.clip = Intersect(gs_.clip, pathBox_);
             // A clip that is not one axis-aligned rectangle: its box is more than it shows.
@@ -1291,6 +1307,7 @@ void Interpreter::Paint(bool fill, bool stroke) {
                     s.stroked = stroke;
                     s.curved = pathCurved_;
                     s.segments = pathSegments_;
+                    s.box = drawnBox;
                     if (pathIsRect_ && pathSubpaths_ == 1 && !pathCurved_)
                         s.kind = ShapeKind::Rect;
                     else if (pathSegments_ == 1 && pathSubpaths_ == 1 && !pathCurved_)

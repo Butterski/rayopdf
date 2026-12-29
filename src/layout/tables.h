@@ -5,6 +5,8 @@
 // 1. Ruled lattices: the axis-aligned pieces of painted paths (PageData::rulings) become horizontal
 //    and vertical edges (snapped and joined in the manner of pdfplumber after Nurminen); edges that
 //    touch form a grid; a cell whose internal edge is missing spans the minimal cells it covers.
+//    Filled areas give their sides as edges; where that finds no grid, the drawn rules are tried
+//    alone (a background behind a cell's text is no cell).
 // 2. Partially ruled tables: stacks of horizontal rules of one width (booktabs top, mid and bottom
 //    rules; one rule under a header row) with rows from text baselines between and around them, and
 //    columns from vertical whitespace that crosses every row. The rows above the second rule are
